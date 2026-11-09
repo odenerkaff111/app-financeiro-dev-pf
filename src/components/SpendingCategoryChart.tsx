@@ -426,7 +426,7 @@ export function SpendingCategoryChart({
         transactionsResult,
       ] = await Promise.all([
         supabase
-          .from("pf_debt_progress")
+          .from("pf_personal_debt_progress_v1")
           .select(
             "installment_amount, status",
           )
@@ -437,7 +437,7 @@ export function SpendingCategoryChart({
           .neq("status", "cancelled"),
 
         supabase
-          .from("pf_transactions")
+          .from("pf_personal_transactions_v1")
           .select(
             "type, status, amount, occurred_on",
           )

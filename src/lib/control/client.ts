@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { personalTable } from '@/lib/finance-scope';
 
 export const money = (value: number | string | null | undefined) => new Intl.NumberFormat('pt-BR', {style:'currency',currency:'BRL'}).format(Number(value ?? 0));
 export function amount(value: string): number {
@@ -17,7 +18,7 @@ export function changed(): void {
 export async function rows<T>(table:string, household:string, columns='*', order='id'):Promise<T[]> {
  const result:T[]=[];
  for(let offset=0;;offset+=500){
-  const page=await supabase.from(table).select(columns).eq('household_id',household).order(order,{ascending:true}).range(offset,offset+499);
+  const page=await supabase.from(personalTable(table)).select(columns).eq('household_id',household).order(order,{ascending:true}).range(offset,offset+499);
   if(page.error)throw page.error;
   const values=(page.data??[]) as unknown as T[];result.push(...values);
   if(values.length<500)return result;

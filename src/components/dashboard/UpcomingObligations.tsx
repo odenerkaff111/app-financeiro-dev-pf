@@ -1,4 +1,5 @@
 "use client";
+import {personalTable} from '@/lib/finance-scope';
 
 import {
   AlertCircle,
@@ -134,7 +135,7 @@ export function UpcomingObligations() {
     const [obligationsResult, accountsResult] = await Promise.all([
       readControlRows<Obligation>("pf_obligations_v2",household.id,"*","source_id").then(data=>({data:data.sort((a,b)=>(a.due_date??"9999").localeCompare(b.due_date??"9999")),error:null as {message:string}|null})).catch((error:{message:string})=>({data:[] as Obligation[],error})),
       supabase
-        .from("pf_accounts")
+        .from("pf_personal_accounts_v1")
         .select(
           "id, name, institution_name, type, balance, is_active",
         )
@@ -257,7 +258,7 @@ export function UpcomingObligations() {
         : "pf_transactions";
 
     const result = await supabase
-      .from(table)
+      .from(personalTable(table))
       .update({ is_essential: nextValue })
       .eq("id", selected.source_id)
       .eq("household_id", household.id);

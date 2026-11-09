@@ -40,6 +40,7 @@ test('Todas as rotas de API usam autenticacao de usuario ou segredo dedicado', (
       ? source.includes(cronGuard)
       : source.includes('authorize(request)') || source.includes('auth.getUser') ||
         (source.includes('familyAuthorize(') && source.includes('@/lib/family-server')) ||
+        (source.includes('businessAccess(request') && source.includes('@/lib/business/server') && fs.readFileSync('src/lib/business/server.ts','utf8').includes('return familyAuthorize(request,')) ||
         (source.includes('chatAccess(request,') && source.includes('@/lib/chat-server')) ||
         (source.includes('prepareRegistrar(request)') && source.includes('@/lib/registrar') && fs.readFileSync('src/lib/registrar.ts','utf8').includes('await familyAuthorize('));
     if (!guarded) unguarded.push(name);

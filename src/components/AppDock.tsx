@@ -3,6 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import {
+  CalendarDays,
+  FileText,
   CircleDollarSign,
   HandCoins,
   LayoutDashboard,
@@ -15,6 +17,7 @@ import {
 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { FinanceModeSwitch } from './FinanceModeSwitch';
 import { supabase } from "@/lib/supabase";
 
 type NavigationItem = {
@@ -68,6 +71,15 @@ const navigationItems: NavigationItem[] = [
 export function AppDock() {
   const pathname = usePathname();
   const router = useRouter();
+  const business = pathname.startsWith('/empresa');
+  const items: NavigationItem[] = business ? [
+    {href:'/empresa',label:'Painel PJ',compactLabel:'Painel',icon:LayoutDashboard,exact:true},
+    {href:'/empresa/contas',label:'Contas PJ',compactLabel:'Contas',icon:WalletCards},
+    {href:'/empresa/movimentacoes',label:'Movimentações PJ',compactLabel:'Moviment.',icon:CircleDollarSign},
+    {href:'/empresa/notas',label:'Notas fiscais',compactLabel:'Notas',icon:FileText},
+    {href:'/empresa/prazos',label:'Calendário e prazos',compactLabel:'Prazos',icon:CalendarDays},
+    {href:'/empresa/ajustes',label:'Empresa e regularização',compactLabel:'Empresa',icon:Settings},
+  ] : navigationItems;
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
@@ -110,7 +122,7 @@ export function AppDock() {
       <header className="fixed inset-x-0 top-0 z-[120] hidden border-b border-[#C8A15A]/20 bg-[#071321]/[0.98] shadow-[0_10px_35px_rgba(7,19,33,0.16)] backdrop-blur-2xl md:block">
         <div className="mx-auto flex h-[70px] w-full max-w-[1800px] items-center gap-3 px-5 lg:px-7">
           <Link
-            href="/"
+            href={business ? "/empresa" : "/"}
             className="hidden min-w-[132px] shrink-0 items-center gap-2 lg:flex"
             aria-label="Ir para o painel"
           >
@@ -134,12 +146,13 @@ export function AppDock() {
             </span>
           </Link>
 
+          <FinanceModeSwitch />
           <div className="min-w-0 flex-1">
             <nav
               className="mx-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-2xl border border-white/12 bg-white/[0.035] p-1.5"
               aria-label="Navegação principal"
             >
-              {navigationItems.map((item) => {
+              {items.map((item) => {
                 const Icon = item.icon;
                 const active = isItemActive(item);
 
@@ -192,7 +205,7 @@ export function AppDock() {
       </header>
 
       <header className="fixed inset-x-0 top-0 z-[120] flex h-14 items-center justify-between border-b border-[#C8A15A]/20 bg-[#071321]/[0.98] px-3 shadow-sm backdrop-blur-2xl md:hidden">
-        <Link href="/" className="flex items-center gap-2" aria-label="Ir para o painel">
+        <Link href={business ? "/empresa" : "/"} className="flex items-center gap-2" aria-label="Ir para o painel">
           <span className="flex h-8 w-8 overflow-hidden rounded-xl border border-[#C8A15A]/30 bg-white shadow-sm">
             <Image
               src="/icons/icon-192.png"
@@ -206,6 +219,7 @@ export function AppDock() {
           <span className="text-xs font-bold tracking-[0.12em] text-white">KYRA</span>
         </Link>
 
+        <FinanceModeSwitch />
         <button
           type="button"
           onClick={() => void handleLogout()}
@@ -226,7 +240,7 @@ export function AppDock() {
         style={{ paddingBottom: "max(env(safe-area-inset-bottom), 0.35rem)" }}
         aria-label="Navegação principal móvel"
       >
-        {navigationItems.map((item) => {
+        {items.map((item) => {
           const Icon = item.icon;
           const active = isItemActive(item);
 

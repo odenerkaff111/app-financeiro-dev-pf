@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { type FamilyData, type Row, str } from "./family-finance";
+import { personalTable } from './finance-scope';
 
 export class FamilyError extends Error {
   constructor(
@@ -60,11 +61,12 @@ export async function familyRows(
   db: SupabaseClient,
   table: string,
   household: string,
+  scope: 'personal' | 'raw' = 'personal',
 ): Promise<Row[]> {
   const rows: Row[] = [];
   for (let offset = 0; offset < 50000; offset += 1000) {
     const result = await db
-      .from(table)
+      .from(scope==='personal' ? personalTable(table) : table)
       .select("*")
       .eq("household_id", household)
       .order("id")

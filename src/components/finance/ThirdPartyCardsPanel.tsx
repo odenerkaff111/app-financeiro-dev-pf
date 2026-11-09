@@ -99,7 +99,7 @@ export function ThirdPartyCardsPanel() {
     setError(null);
 
     const result = await supabase
-      .from("pf_transactions")
+      .from("pf_personal_transactions_v1")
       .select(
         "id, status, description, merchant, amount, due_date, paid_at, installment_group_id, installment_number, installment_total, metadata",
       )

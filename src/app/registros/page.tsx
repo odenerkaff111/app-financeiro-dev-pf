@@ -529,7 +529,7 @@ export default function TransactionsPage() {
       getSessionOnce(),
 
       supabase
-        .from("pf_accounts")
+        .from("pf_personal_accounts_v1")
         .select(
           "id, household_id, owner_user_id, name, institution_name, type, balance, is_active",
         )
@@ -552,7 +552,7 @@ export default function TransactionsPage() {
         }),
 
       supabase
-        .from("pf_transactions")
+        .from("pf_personal_transactions_v1")
         .select("*")
         .eq("household_id", household.id)
         .order("occurred_on", {
@@ -1216,7 +1216,7 @@ export default function TransactionsPage() {
 
     const result = selectedTransaction
       ? await supabase
-          .from("pf_transactions")
+          .from("pf_personal_transactions_v1")
           .update(payload)
           .eq(
             "id",
@@ -1227,7 +1227,7 @@ export default function TransactionsPage() {
             household.id,
           )
       : await supabase
-          .from("pf_transactions")
+          .from("pf_personal_transactions_v1")
           .insert({
             ...payload,
             created_by: currentUserId,
@@ -1285,7 +1285,7 @@ export default function TransactionsPage() {
     setModalError(null);
 
     const deleteQuery = supabase
-      .from("pf_transactions");
+      .from("pf_personal_transactions_v1");
 
     const { error } = selectedTransaction.recurrence_key
       ? await deleteQuery

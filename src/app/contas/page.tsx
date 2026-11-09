@@ -221,7 +221,7 @@ export default function AccountsPage() {
 
     const { data, error: accountsError } =
       await supabase
-        .from("pf_accounts")
+        .from("pf_personal_accounts_v1")
         .select("*")
         .eq("household_id", household.id)
         .order("is_active", {
@@ -474,12 +474,12 @@ export default function AccountsPage() {
 
     const result = editingAccount
       ? await supabase
-          .from("pf_accounts")
+          .from("pf_personal_accounts_v1")
           .update(payload)
           .eq("id", editingAccount.id)
           .eq("household_id", household.id)
       : await supabase
-          .from("pf_accounts")
+          .from("pf_personal_accounts_v1")
           .insert(payload);
 
     if (result.error) {
@@ -517,7 +517,7 @@ export default function AccountsPage() {
   ) {
     const { error: updateError } =
       await supabase
-        .from("pf_accounts")
+        .from("pf_personal_accounts_v1")
         .update({
           is_active: !account.is_active,
           updated_at: new Date().toISOString(),
@@ -554,7 +554,7 @@ export default function AccountsPage() {
 
     const { error: deleteError } =
       await supabase
-        .from("pf_accounts")
+        .from("pf_personal_accounts_v1")
         .delete()
         .eq("id", account.id)
         .eq("household_id", household.id);
@@ -1010,7 +1010,7 @@ export default function AccountsPage() {
                 </select>
               </label>
 
-              <label className="block space-y-2 text-sm"><span>Natureza da conta</span><select className="h-11 w-full rounded-xl border bg-white px-3" value={form.account_scope} onChange={e=>updateForm("account_scope",e.target.value as "personal"|"business")}><option value="personal">Pessoal / familia (PF)</option><option value="business">Empresa (PJ)</option></select></label>
+              <label className="block space-y-2 text-sm"><span>Natureza da conta</span><select className="h-11 w-full rounded-xl border bg-white px-3" value={form.account_scope} onChange={e=>updateForm("account_scope",e.target.value as "personal"|"business")}><option value="personal">Pessoal / familia (PF)</option></select></label>
               {editingAccount && <p className="rounded-xl bg-[#F7F5EF] p-3 text-sm">Para alterar o valor atual, <button type="button" className="underline" onClick={() => { setBalanceAccount(editingAccount); setModalOpen(false); }}>atualize o saldo desta conta</button>.</p>}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="space-y-2">

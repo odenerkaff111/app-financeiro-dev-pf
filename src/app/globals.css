@@ -90,3 +90,8 @@ main[class~="min-h-screen"]>div[class~="bg-white"]{border-color:var(--kyra-line)
 main .font-serif{font-family:var(--font-montserrat),Arial,sans-serif}
 
 @media(max-width:767px){.kyra-content button[class~="flex-1"][class~="whitespace-nowrap"]{min-width:max-content}}
+
+/* Explicit PF / PJ modes, mobile footer preserved. */
+.kyra-mode-switch{display:flex;gap:2px;flex-shrink:0;padding:3px;border:1px solid #ffffff26;border-radius:11px;background:#ffffff08;font-size:10px;line-height:1.3}
+.kyra-mode-switch a{color:#ffffffad;text-decoration:none;padding:8px 9px;border-radius:8px;white-space:nowrap;font-weight:600}.kyra-mode-switch a[aria-current=page]{background:#fffaf0;color:#77551b}
+@media(max-width:767px){.kyra-mode-switch{font-size:9px}.kyra-mode-switch a{padding:7px 6px}}

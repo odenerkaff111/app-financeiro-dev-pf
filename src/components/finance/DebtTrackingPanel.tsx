@@ -242,20 +242,20 @@ export function DebtTrackingPanel({
 
     const [debtsResult, accountsResult, unlinkedResult] = await Promise.all([
       supabase
-        .from("pf_debt_progress")
+        .from("pf_personal_debt_progress_v1")
         .select("*")
         .eq("household_id", household.id)
         .eq("debt_group", group)
         .neq("status", "cancelled")
         .order("projected_balance", { ascending: false }),
       supabase
-        .from("pf_accounts")
+        .from("pf_personal_accounts_v1")
         .select("id, name, balance, is_active")
         .eq("household_id", household.id)
         .eq("is_active", true)
         .order("name"),
       supabase
-        .from("pf_unlinked_debt_obligations")
+        .from("pf_personal_unlinked_debts_v1")
         .select("id, household_id, account_id, description, merchant, amount, original_amount, occurred_on, due_date, status")
         .eq("household_id", household.id)
         .order("due_date", { ascending: true, nullsFirst: false }),

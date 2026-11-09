@@ -324,7 +324,7 @@ export function RecurringTransactionsPanel() {
         ] = await Promise.all([
           supabase
             .from(
-              "pf_recurring_templates",
+              "pf_personal_recurring_v1",
             )
             .select("*")
             .eq(
@@ -340,7 +340,7 @@ export function RecurringTransactionsPanel() {
 
           supabase
             .from(
-              "pf_transactions",
+              "pf_personal_transactions_v1",
             )
             .select("id, recurrence_key, status, amount, due_date")
             .eq(
@@ -511,7 +511,7 @@ export function RecurringTransactionsPanel() {
       error: updateError,
     } = await supabase
       .from(
-        "pf_recurring_templates",
+        "pf_personal_recurring_v1",
       )
       .update({
         is_active:
@@ -679,7 +679,7 @@ export function RecurringTransactionsPanel() {
       error: updateError,
     } = await supabase
       .from(
-        "pf_recurring_templates",
+        "pf_personal_recurring_v1",
       )
       .update({
         amount:

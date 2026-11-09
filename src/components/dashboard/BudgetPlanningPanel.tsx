@@ -132,7 +132,7 @@ export function BudgetPlanningPanel({
           .eq("household_id", household.id)
           .eq("month", `${month}-01`),
         supabase
-          .from("pf_transactions")
+          .from("pf_personal_transactions_v1")
           .select("category_id, budget_id, status, amount, occurred_on, due_date")
           .eq("household_id", household.id)
           .eq("type", "expense")

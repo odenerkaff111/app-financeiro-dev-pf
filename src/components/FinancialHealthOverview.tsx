@@ -51,12 +51,12 @@ export function FinancialHealthOverview() {
     const [accountsResult, debtsResult, commitmentsResult] =
       await Promise.all([
         supabase
-          .from("pf_accounts")
+          .from("pf_personal_accounts_v1")
           .select("id, type, balance, is_active")
           .eq("household_id", household.id)
           .eq("is_active", true),
         supabase
-          .from("pf_debt_positions")
+          .from("pf_personal_debt_positions_v1")
           .select("*")
           .eq("household_id", household.id)
           .neq("status", "cancelled")

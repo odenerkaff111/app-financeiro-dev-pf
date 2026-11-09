@@ -92,7 +92,7 @@ export function InvestmentOverview() {
 
     const [positionsResult, snapshotsResult] = await Promise.all([
       supabase
-        .from("pf_investment_positions")
+        .from("pf_personal_investments_v1")
         .select(
           "id, name, institution_name, investment_asset_type, current_value, cost_basis, estimated_return, estimated_return_percentage, is_active",
         )

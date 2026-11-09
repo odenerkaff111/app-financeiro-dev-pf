@@ -58,7 +58,7 @@ export function BudgetPlanningSummary({ month }: Props) {
         .eq("household_id", household.id)
         .eq("month", `${month}-01`),
       supabase
-        .from("pf_transactions")
+        .from("pf_personal_transactions_v1")
         .select("category_id, budget_id, amount, occurred_on")
         .eq("household_id", household.id)
         .eq("type", "expense")

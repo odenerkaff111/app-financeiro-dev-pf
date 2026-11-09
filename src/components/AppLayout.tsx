@@ -351,6 +351,10 @@ function AuthenticatedShell({
     };
   }, []);
 
+  if (pathname.startsWith('/empresa')) {
+    return <main className="kyra-app-shell relative min-h-screen overflow-x-hidden"><section className="relative mx-auto w-full max-w-[1600px] px-3 pb-28 pt-20 sm:px-6 md:pb-12 md:pt-28 lg:px-8"><div key={pathname} className="kyra-content page-route-enter min-w-0">{children}</div></section><AppDock /></main>;
+  }
+
   if (pathname === '/assistente') {
     return (
       <main className="kyra-chat-shell">

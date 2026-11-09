@@ -62,14 +62,14 @@ export function DebtSummarySection() {
 
     const [positionsResult, progressResult] = await Promise.all([
       supabase
-        .from("pf_debt_positions")
+        .from("pf_personal_debt_positions_v1")
         .select(
           "id, debt_group, type, original_amount, installment_amount, status, accrued_interest, projected_penalty, projected_late_interest, projected_balance, daily_growth",
         )
         .eq("household_id", household.id)
         .neq("status", "cancelled"),
       supabase
-        .from("pf_debt_progress")
+        .from("pf_personal_debt_progress_v1")
         .select("id, paid_amount, remaining_installments, status")
         .eq("household_id", household.id)
         .neq("status", "cancelled"),
