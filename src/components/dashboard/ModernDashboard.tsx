@@ -10,7 +10,8 @@ import { rows, errorText, today, dateLabel } from '@/lib/control/client';
 import { currency, str, type Row } from '@/lib/family-finance';
 import { monthLabel, shiftMonth, statementItems, type CardBillItem } from '@/lib/card-statements';
 import { buildModernDashboard, annualDashboard, type DashboardData } from '@/lib/dashboard/modern-model';
-import { type InvoiceCard } from '@/lib/dashboard/card-invoices';
+import { billPaymentState, billStateLabel, type InvoiceCard, type CurrentInvoiceCard } from '@/lib/dashboard/card-invoices';
+import { FinancialAwareness, HealthDetails, ChargeDetails } from './FinancialAwareness';
 import { CardBillsPanel } from '@/components/finance/CardBillsPanel';
 import styles from './modern-dashboard.module.css';
 
@@ -30,7 +31,7 @@ function BankMark({ name, cash = false, third = false }: { name: string; cash?: 
   return <span aria-hidden="true" className={`${styles.bankMark} ${brand ? styles[brand] : ''}`}>{cash ? <Banknote size={16}/> : third ? <CreditCard size={14}/> : brand === 'nu' ? 'nu' : brand === 'itau' ? 'itaú' : brand === 'santander' ? 'S' : brand === 'c6' ? 'C6' : name.slice(0,1).toUpperCase()}</span>;
 }
 
-function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current, previous = document.body.style.overflow;
@@ -42,13 +43,33 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
   </dialog>;
 }
 
-function InvoiceDetails({ card, transactions, money }: { card: InvoiceCard; transactions: Row[]; money: Money }) {
-  return <div className={styles.billDetails}>{card.bills.length === 0 ? <p className={styles.empty}>Nenhuma fatura confirmada neste mês.</p> : card.bills.map(b => <div key={b.id}>
-    <h3>Vencimento {dateLabel(b.due_date)} · {money(Math.round(Number(b.remaining_amount)*100))} a pagar</h3>
-    <ul>{statementItems(transactions as unknown as CardBillItem[],b.id).map(t => <li key={t.id}><div>{t.description}<small>{t.merchant ? `${t.merchant} · ` : ''}{t.installment_total && t.installment_total>1 ? `Parcela ${t.installment_number}/${t.installment_total}` : 'Parcela única'} · {dateLabel(t.occurred_on)}</small></div><strong>{money(Math.round(Number(t.amount)*100))}</strong></li>)}
-      {Number(b.unallocated_amount)>0 && <li>Valor sem detalhamento<strong>{money(Math.round(Number(b.unallocated_amount)*100))}</strong></li>}
-    </ul>
-  </div>)}</div>;
+export function InvoiceDetails({ card, transactions, money, asOf }: { card: InvoiceCard; transactions: Row[]; money: Money; asOf: string }) {
+  return <div className={styles.billDetails}>
+    <p className={styles.billContext}>Posição de {dateLabel(asOf)}. Mostra faturas vencidas e o próximo vencimento aberto deste cartão.</p>
+    {card.needsReconciliation && <p className={styles.billContext}>Há uma conciliação pendente neste cartão. O valor exibido é o total dos itens cadastrados; confira a diferença com a fatura do banco antes de registrar o pagamento.</p>}
+    {card.bills.length === 0 ? <p className={styles.empty}>Nenhuma fatura aberta.</p> : card.bills.map(b => {
+      const payment = billPaymentState(b, transactions, asOf);
+      return <div key={b.id}>
+        <h3>Vencimento {dateLabel(b.due_date)} · {money(Math.round(Number(b.remaining_amount)*100))} a pagar</h3>
+        <p className={`${styles.billStatus} ${payment.state === 'overdue' || payment.state === 'paid_late' ? styles.red : payment.state === 'paid_on_time' ? styles.green : ''}`}>{billStateLabel[payment.state]}{payment.paidOn ? ` em ${dateLabel(payment.paidOn)}` : ''}{Number(b.paid_amount)>0 ? ` · Pago: ${money(Math.round(Number(b.paid_amount)*100))}` : ''}</p>
+        <ul>{statementItems(transactions as unknown as CardBillItem[],b.id).map(t => <li key={t.id}><div>{t.description}<small>{t.merchant ? `${t.merchant} · ` : ''}{t.installment_total && t.installment_total>1 ? `Parcela ${t.installment_number}/${t.installment_total}` : 'Parcela única'} · {t.metadata?.date_unknown ? 'Data da compra não informada' : dateLabel(t.occurred_on)}</small></div><strong>{money(Math.round(Number(t.amount)*100))}</strong></li>)}
+          {Number(b.unallocated_amount)>0 && <li>Valor sem detalhamento<strong>{money(Math.round(Number(b.unallocated_amount)*100))}</strong></li>}
+        </ul>
+      </div>;
+    })}
+  </div>;
+}
+
+export function UpcomingInvoiceStrip({ cards, remaining, hidden, money, onOpen, onManage }: { cards: CurrentInvoiceCard[]; remaining: number; hidden: boolean; money: Money; onOpen: (id: string) => void; onManage: () => void }) {
+  return <>
+      <section className={`${styles.panel} ${styles.billStrip}`} aria-label="Próximas faturas">
+        <div className={styles.billHeading}><p>Próximas faturas</p><strong data-testid="bills-total">{money(Math.round(remaining*100))}</strong><small>Posição atual</small></div>
+        <div className={styles.bills}>{cards.map(card => <button type="button" key={card.id} className={styles.bill} onClick={() => onOpen(card.id)} disabled={hidden} aria-label={`Ver fatura ${card.title}`}>
+          <BankMark name={card.institution || card.name} third={card.thirdParty}/><div><strong>{card.title}</strong><small className={card.overdue ? styles.red : card.paymentState === 'paid_on_time' ? styles.green : ''}>{billStateLabel[card.paymentState]}{card.nextDue ? ` · ${dateLabel(card.nextDue).slice(0,5)}` : ''}</small>{card.overdue && card.bills.length>1 && <small>{card.bills.length} vencimentos para conferir</small>}{card.needsReconciliation && <small>Valor a conferir no banco</small>}{card.state==='open' && card.lastPaid?.state==='paid_late' && <small className={styles.red}>Anterior paga com atraso</small>}</div><span className={styles.billPrice}>{money(Math.round(card.remaining*100))}</span>
+        </button>)}{cards.length===0 && <p className={styles.empty}>Nenhum cartão cadastrado.</p>}</div><button type="button" className={styles.textButton} onClick={() => onManage()} disabled={hidden}>Gerenciar</button>
+      </section>
+      <p className={styles.billFilterHint}>Vencidas + próxima fatura de cada cartão, independentemente do mês selecionado.</p>
+  </>;
 }
 
 export function ModernDashboard() {
@@ -60,6 +81,7 @@ function DashboardContent() {
   const { household } = useHousehold();
   const [snapshot,setSnapshot] = useState<Loaded|null>(null);
   const [month,setMonth] = useState(() => today().slice(0,7));
+  const [asOf,setAsOf] = useState(today);
   const [year,setYear] = useState(() => Number(today().slice(0,4)));
   const [hidden,setHidden] = useState(false);
   const [loading,setLoading] = useState(true);
@@ -100,9 +122,16 @@ function DashboardContent() {
     return()=>{clearTimeout(task);invalidate();window.removeEventListener('pf:financial-data-changed',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('storage',storage);};
   },[load,invalidate,household.id]);
 
-  const model=useMemo(()=>{if(!snapshot)return null;try{return {value:buildModernDashboard(snapshot.data,month,today()),error:''};}catch(e){return {value:null,error:errorText(e)};}},[snapshot,month]);
+  useEffect(() => {
+    const tick = () => setAsOf(today());
+    const timer = window.setInterval(tick, 30_000);
+    window.addEventListener('focus', tick);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', tick); };
+  }, []);
+
+  const model=useMemo(()=>{if(!snapshot)return null;try{return {value:buildModernDashboard(snapshot.data,month,asOf),error:''};}catch(e){return {value:null,error:errorText(e)};}},[snapshot,month,asOf]);
   const dashboard=model?.value;
-  const annualState=useMemo(()=>{try{return {rows:snapshot ? annualDashboard(snapshot.data,year,today()) : [],error:''};}catch(e){return {rows:[],error:errorText(e)};}},[snapshot,year]);
+  const annualState=useMemo(()=>{try{return {rows:snapshot ? annualDashboard(snapshot.data,year,asOf) : [],error:''};}catch(e){return {rows:[],error:errorText(e)};}},[snapshot,year,asOf]);
   const annual=annualState.rows;
   const m:Money=value=>hidden ? '••••' : value==null ? '—' : currency(value);
   const pct=(value:number|null)=>hidden ? '•••' : value==null ? '—' : new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(value)+'%';
@@ -136,7 +165,8 @@ function DashboardContent() {
         </section>
       </div>
 
-      <section className={`${styles.panel} ${styles.billStrip}`} aria-label="Faturas compactas"><div className={styles.billHeading}><p>Faturas</p><strong data-testid="bills-total">{m(Math.round(dashboard.bills.remaining*100))}</strong></div><div className={styles.bills}>{dashboard.bills.cards.map(card=><button type="button" key={card.id} className={styles.bill} onClick={()=>setDialog(card.id)} disabled={hidden} aria-label={`Ver fatura ${card.title}`}><BankMark name={card.institution || card.name} third={card.thirdParty}/><div><strong>{card.title}</strong><small>{card.bills.length ? card.bills.length===1 ? `Vence ${dateLabel(card.bills[0].due_date).slice(0,5)}` : `${card.bills.length} vencimentos` : 'Sem fatura no mês'}</small></div><span className={styles.billPrice}>{m(Math.round(card.remaining*100))}</span><ChevronRight size={13}/></button>)}{dashboard.bills.cards.length===0 && <p className={styles.empty}>Nenhum cartão cadastrado.</p>}</div><button type="button" className={styles.textButton} onClick={()=>setDialog('manage')} disabled={hidden}>Gerenciar<ChevronRight size={13}/></button></section>
+      <UpcomingInvoiceStrip cards={dashboard.bills.cards} remaining={dashboard.bills.remaining} hidden={hidden} money={m} onOpen={setDialog} onManage={() => setDialog('manage')}/>
+      <FinancialAwareness health={dashboard.awareness.health} charges={dashboard.awareness.charges} hidden={hidden} money={m} explain={() => setDialog('health-rules')} showCharges={() => setDialog('interest-details')}/>
 
       <div className={styles.middleGrid}>
         <section className={styles.panel} aria-label="Distribuição dos gastos"><div className={styles.panelHead}><div><h2>Para onde vai seu dinheiro</h2><p className={styles.sectionHint}>Realizado + compromissos de {monthLabel(month)}</p></div><span className={styles.tinyLink}><Info size={13}/></span></div>
@@ -158,7 +188,9 @@ function DashboardContent() {
 
       <section className={`${styles.panel} ${styles.upcoming}`} aria-label="Próximos compromissos"><div className={styles.panelHead}><h2>No seu radar</h2><span className={styles.tinyLink}>A receber e a pagar no mês</span></div><div className={styles.upcomingGrid}>{dashboard.next.slice(0,6).map(i=><div key={i.id} className={styles.upcomingItem}><span className={styles.day}>{i.due?.slice(8,10)}<small>{i.due?.slice(5,7)}</small></span><div className={styles.upcomingName}><strong title={i.name}>{i.name}</strong><span className={i.direction==='in' ? styles.green : ''}>{i.direction==='in' ? '+ ' : ''}{m(i.amount)}</span><small>{i.direction==='in' ? 'A receber' : i.due && i.due<today() ? 'Em atraso' : 'A pagar'}</small></div></div>)}{dashboard.next.length===0 && <p className={styles.empty}>Nenhum compromisso pendente neste mês.</p>}</div></section>
       <div className={styles.footer}><span>Atualizado às {snapshot.loadedAt}{loading ? ' · Atualizando…' : ''}</span><span>Valores baseados nos seus registros.</span></div>
-      {selectedCard && !hidden && <Dialog title={`Fatura ${selectedCard.title} · ${monthLabel(month)}`} close={close}><InvoiceDetails card={selectedCard} transactions={snapshot.data.transactions} money={m}/></Dialog>}
+      {selectedCard && !hidden && <Dialog title={`Fatura ${selectedCard.title} · posição atual`} close={close}><InvoiceDetails card={selectedCard} transactions={snapshot.data.transactions} money={m} asOf={asOf}/></Dialog>}
+      {dialog==='health-rules' && !hidden && <Dialog title="Entender minha saúde financeira" close={close}><HealthDetails health={dashboard.awareness.health}/></Dialog>}
+      {dialog==='interest-details' && !hidden && <Dialog title="Conferir juros e encargos" close={close}><ChargeDetails charges={dashboard.awareness.charges} money={m}/></Dialog>}
       {dialog==='manage' && !hidden && <Dialog title="Gerenciar faturas" close={close}><CardBillsPanel/></Dialog>}
     </>}
   </div>;

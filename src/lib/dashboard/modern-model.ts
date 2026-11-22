@@ -1,5 +1,6 @@
 import { buildFamilyOverview, brazilDay, moneyCents, monthRange, paidDay, meta, flag, str, type FamilyData, type Row } from '@/lib/family-finance';
-import { cardInvoiceSummary, type InvoiceAccount } from '@/lib/dashboard/card-invoices';
+import { upcomingCardInvoices, type InvoiceAccount } from '@/lib/dashboard/card-invoices';
+import { chargeSummary, financialHealth } from '@/lib/dashboard/financial-awareness';
 import { type CardBill } from '@/lib/card-statements';
 
 export type DashboardData = FamilyData & { investmentPositions: Row[]; essentialMonths: Row[] };
@@ -114,7 +115,9 @@ export function buildModernDashboard(data: DashboardData, month: string, today=b
   const view={...buildFamilyOverview(data,month,today),...realized};
   const investments=investmentDashboard(data.investmentPositions);
   const debts=debtDashboard(data.debts);
-  const bills=cardInvoiceSummary(data.accounts as unknown as InvoiceAccount[],data.statements as unknown as CardBill[],month,today);
+  const bills=upcomingCardInvoices(data.accounts as unknown as InvoiceAccount[],data.statements as unknown as CardBill[],data.transactions,today);
+  const cost=minimumLivingCost(data.essentialMonths,today);
+  const awareness={charges:chargeSummary(data,month,today),health:financialHealth(data,today,cost.average)};
   const loans=data.loans.filter(l=>!l.cancelled_at && moneyCents(l.remaining_amount)>0);
   const accounts=view.accounts.filter(a=>a.active && ['checking','savings','wallet','cash'].includes(a.type));
   const bankCash=accounts.filter(a=>a.type!=='cash').reduce((n,a)=>n+a.balance,0);
@@ -126,8 +129,8 @@ export function buildModernDashboard(data: DashboardData, month: string, today=b
   const result=past ? view.cashIn-view.cashOut : view.forecast.end;
   const missingDebtSchedule=data.debts.some(d=>d.status!=='cancelled' && moneyCents(d.projected_balance ?? d.current_balance)>0
     && !data.transactions.some(t=>t.debt_id===d.id && pending(t)));
-  return {view,accounts,ownCards,bankCash,physicalCash,totalMoney:view.cash+investments.total,investments,debts,bills,loans,
-    lent:loans.reduce((s,l)=>s+moneyCents(l.remaining_amount),0),cost:minimumLivingCost(data.essentialMonths,today),spending:spendingDistribution(data,month),
+  return {view,accounts,ownCards,bankCash,physicalCash,totalMoney:view.cash+investments.total,investments,debts,bills,loans,awareness,
+    lent:loans.reduce((s,l)=>s+moneyCents(l.remaining_amount),0),cost,spending:spendingDistribution(data,month),
     pendingIn:view.receivable,pendingOut:view.required,planning,result,past,partial:view.undated>0 || missingDebtSchedule,
     next:monthItems.filter(i=>i.kind!=='planning').sort((a,b)=>(a.due||'').localeCompare(b.due||'')),
     missingDebtSchedule,realized };
