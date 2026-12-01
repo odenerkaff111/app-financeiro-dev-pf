@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { supabase, getSessionOnce } from "@/lib/supabase";
 import { useHousehold } from "@/contexts/HouseholdContext";
+import { BankFeed } from "@/components/control/BankFeed";
 import { AccountBalanceEditor } from "@/components/control/AccountBalanceEditor";
 
 type AccountType =
@@ -577,6 +578,7 @@ export default function AccountsPage() {
 
   return (
     <div className="space-y-6 pb-10">
+      <BankFeed scope="personal" />
       <div className="flex justify-end">
         <button
           type="button"

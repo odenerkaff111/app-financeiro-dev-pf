@@ -1,0 +1,3 @@
+[functions.kyra-pluggy]
+# Every request must redeem a single-use job ticket minted by the database.
+verify_jwt = false

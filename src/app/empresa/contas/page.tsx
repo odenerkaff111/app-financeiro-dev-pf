@@ -1,2 +1,9 @@
-import {BusinessWorkspace} from '@/components/business/BusinessWorkspace';
-export default function Page(){return <BusinessWorkspace view='accounts'/>;}
+import { BusinessWorkspace } from "@/components/business/BusinessWorkspace";
+import { BankFeed } from "@/components/control/BankFeed";
+
+export default function Page() {
+  return <>
+    <BusinessWorkspace view="accounts" />
+    <BankFeed scope="business" />
+  </>;
+}
