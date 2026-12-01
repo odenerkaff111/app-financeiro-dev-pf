@@ -82,7 +82,7 @@ function FeedPanel({ household, scope, canWrite }: { household: string; scope: S
   const [readAt, setReadAt] = useState(0);
   const [categories, setCategories] = useState<Category[]>([]);
   const [open, setOpen] = useState(false);
-  const [review, setReview] = useState(true);
+  const [review, setReview] = useState(false);
   const [page, setPage] = useState(0);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
@@ -133,12 +133,13 @@ function FeedPanel({ household, scope, canWrite }: { household: string; scope: S
     </div>
     {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
     {open && feed && <div className="mt-4">
+      <p className="mb-2 text-sm text-slate-600">O extrato chega automaticamente. Em “Para conferir” ficam os lançamentos que precisam de contexto para entrar nos relatórios ou que o banco alterou.</p>
       <ul className="mb-3 space-y-1 text-xs text-slate-600">{feed.accounts.map(a =>
         <li key={a.name}>{a.name} · última leitura {timestamp.format(new Date(a.last))}</li>)}</ul>
       {feed.lastRun && (["error", "partial"].includes(feed.lastRun.status) ||
         (["running", "queued"].includes(feed.lastRun.status) && readAt - Date.parse(feed.lastRun.time) > 600000)) &&
         <p role="status" className="mb-3 text-sm text-amber-800">A última sincronização ficou incompleta. Confira a data de cada conta.</p>}
-      <div className="flex gap-2">{[true, false].map(filter =>
+      <div className="flex gap-2">{[false, true].map(filter =>
         <button key={String(filter)} type="button" aria-pressed={filter === review} className={button}
           disabled={filter === review || loading} onClick={() => { setReview(filter); setPage(0); }}>
           {filter ? "Para conferir" : "Todos"}</button>)}</div>

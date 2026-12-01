@@ -6,6 +6,11 @@ export type CardBill = {
   card_owner_type: 'own' | 'third_party'; card_holder_name: string | null;
   total_amount: Money; paid_amount: Money; remaining_amount: Money; unallocated_amount: Money;
   item_count: number; version_token: string;
+  bank_origin?: 'bank_app' | 'pluggy_bill' | null;
+  bank_observed_on?: string | null;
+  bank_reported_total?: Money;
+  bank_reported_future?: Money;
+  bank_difference?: Money;
 };
 export type CardBillItem = {
   id: string; description: string; merchant: string | null; amount: Money;

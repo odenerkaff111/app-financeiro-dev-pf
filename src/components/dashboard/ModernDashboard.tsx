@@ -12,7 +12,7 @@ import { monthLabel, shiftMonth, statementItems, type CardBillItem } from '@/lib
 import { buildModernDashboard, annualDashboard, type DashboardData } from '@/lib/dashboard/modern-model';
 import { billPaymentState, billStateLabel, type InvoiceCard, type CurrentInvoiceCard } from '@/lib/dashboard/card-invoices';
 import { FinancialAwareness, HealthDetails, ChargeDetails } from './FinancialAwareness';
-import { CardBillsPanel } from '@/components/finance/CardBillsPanel';
+import { BankBillObservation, CardBillsPanel } from '@/components/finance/CardBillsPanel';
 import styles from './modern-dashboard.module.css';
 
 type Loaded = { data: DashboardData; name: string; loadedAt: string };
@@ -46,12 +46,13 @@ export function Dialog({ title, close, children }: { title: string; close: () =>
 export function InvoiceDetails({ card, transactions, money, asOf }: { card: InvoiceCard; transactions: Row[]; money: Money; asOf: string }) {
   return <div className={styles.billDetails}>
     <p className={styles.billContext}>Posição de {dateLabel(asOf)}. Mostra faturas vencidas e o próximo vencimento aberto deste cartão.</p>
-    {card.needsReconciliation && <p className={styles.billContext}>Há uma conciliação pendente neste cartão. O valor exibido é o total dos itens cadastrados; confira a diferença com a fatura do banco antes de registrar o pagamento.</p>}
+    {card.needsReconciliation && !card.bills.some(b => b.bank_origin) && <p className={styles.billContext}>Há uma conciliação pendente neste cartão. O valor exibido é o total dos itens cadastrados; confira a diferença com a fatura do banco antes de registrar o pagamento.</p>}
     {card.bills.length === 0 ? <p className={styles.empty}>Nenhuma fatura aberta.</p> : card.bills.map(b => {
       const payment = billPaymentState(b, transactions, asOf);
       return <div key={b.id}>
         <h3>Vencimento {dateLabel(b.due_date)} · {money(Math.round(Number(b.remaining_amount)*100))} a pagar</h3>
         <p className={`${styles.billStatus} ${payment.state === 'overdue' || payment.state === 'paid_late' ? styles.red : payment.state === 'paid_on_time' ? styles.green : ''}`}>{billStateLabel[payment.state]}{payment.paidOn ? ` em ${dateLabel(payment.paidOn)}` : ''}{Number(b.paid_amount)>0 ? ` · Pago: ${money(Math.round(Number(b.paid_amount)*100))}` : ''}</p>
+        <BankBillObservation bill={b}/>
         <ul>{statementItems(transactions as unknown as CardBillItem[],b.id).map(t => <li key={t.id}><div>{t.description}<small>{t.merchant ? `${t.merchant} · ` : ''}{t.installment_total && t.installment_total>1 ? `Parcela ${t.installment_number}/${t.installment_total}` : 'Parcela única'} · {t.metadata?.date_unknown ? 'Data da compra não informada' : dateLabel(t.occurred_on)}</small></div><strong>{money(Math.round(Number(t.amount)*100))}</strong></li>)}
           {Number(b.unallocated_amount)>0 && <li>Valor sem detalhamento<strong>{money(Math.round(Number(b.unallocated_amount)*100))}</strong></li>}
         </ul>
@@ -65,7 +66,7 @@ export function UpcomingInvoiceStrip({ cards, remaining, hidden, money, onOpen, 
       <section className={`${styles.panel} ${styles.billStrip}`} aria-label="Próximas faturas">
         <div className={styles.billHeading}><p>Próximas faturas</p><strong data-testid="bills-total">{money(Math.round(remaining*100))}</strong><small>Posição atual</small></div>
         <div className={styles.bills}>{cards.map(card => <button type="button" key={card.id} className={styles.bill} onClick={() => onOpen(card.id)} disabled={hidden} aria-label={`Ver fatura ${card.title}`}>
-          <BankMark name={card.institution || card.name} third={card.thirdParty}/><div><strong>{card.title}</strong><small className={card.overdue ? styles.red : card.paymentState === 'paid_on_time' ? styles.green : ''}>{billStateLabel[card.paymentState]}{card.nextDue ? ` · ${dateLabel(card.nextDue).slice(0,5)}` : ''}</small>{card.overdue && card.bills.length>1 && <small>{card.bills.length} vencimentos para conferir</small>}{card.needsReconciliation && <small>Valor a conferir no banco</small>}{card.state==='open' && card.lastPaid?.state==='paid_late' && <small className={styles.red}>Anterior paga com atraso</small>}</div><span className={styles.billPrice}>{money(Math.round(card.remaining*100))}</span>
+          <BankMark name={card.institution || card.name} third={card.thirdParty}/><div><strong>{card.title}</strong><small className={card.overdue ? styles.red : card.paymentState === 'paid_on_time' ? styles.green : ''}>{billStateLabel[card.paymentState]}{card.nextDue ? ` · ${dateLabel(card.nextDue).slice(0,5)}` : ''}</small>{card.overdue && card.bills.length>1 && <small>{card.bills.length} vencimentos para conferir</small>}{card.needsReconciliation && !card.bills.some(b => b.bank_origin) && <small>Valor a conferir no banco</small>}{card.state==='open' && card.lastPaid?.state==='paid_late' && <small className={styles.red}>Anterior paga com atraso</small>}</div><span className={styles.billPrice}>{money(Math.round(card.remaining*100))}</span>
         </button>)}{cards.length===0 && <p className={styles.empty}>Nenhum cartão cadastrado.</p>}</div><button type="button" className={styles.textButton} onClick={() => onManage()} disabled={hidden}>Gerenciar</button>
       </section>
       <p className={styles.billFilterHint}>Vencidas + próxima fatura de cada cartão, independentemente do mês selecionado.</p>

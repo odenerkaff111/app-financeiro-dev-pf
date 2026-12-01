@@ -30,6 +30,15 @@ test('Empréstimos tomados usam o saldo a devolver e excluem cancelados',()=>{co
 test('Quitadas não acrescentam parcela futura e progresso zero não divide por zero',()=>{const s=debtDashboard([{current_balance:0,paid_amount:100,installment_amount:20},{current_balance:0,paid_amount:0}]);assert.equal(s.installmentTotal,0);assert.equal(s.rows[1].progress,0);});
 test('Investimentos usam o valor e a base da posição oficial',()=>{const i=investmentDashboard([{id:'i',is_active:true,current_value:1050,cost_basis:1000,estimated_return:50},{is_active:false,current_value:9000}]);assert.equal(i.total,105000);assert.equal(i.principal,100000);assert.equal(i.gain,5000);assert.equal(i.percent,5);});
 test('Base de investimento desconhecida não cria rentabilidade fictícia',()=>{const i=investmentDashboard([{is_active:true,current_value:100,cost_basis:null,estimated_return:null}]);assert.equal(i.principal,null);assert.equal(i.gain,null);assert.equal(i.percent,null);});
+test('Conta de investimento zerada não esconde o rendimento dos ativos',()=>{
+ const i=investmentDashboard([{is_active:true,current_value:0,cost_basis:0,estimated_return:null},
+  {is_active:true,current_value:12,cost_basis:10,estimated_return:2},{is_active:false,current_value:90,cost_basis:80}]);
+ assert.equal(i.total,1200);assert.equal(i.principal,1000);assert.equal(i.gain,200);
+});
+test('Saldo importado sem custo de aquisição mantém o capital desconhecido',()=>{
+ const i=investmentDashboard([{is_active:true,current_value:12,cost_basis:0,estimated_return:null}]);
+ assert.equal(i.total,1200);assert.equal(i.principal,null);assert.equal(i.gain,null);
+});
 test('Rendimento negativo continua negativo',()=>{const i=investmentDashboard([{is_active:true,current_value:90,cost_basis:100,estimated_return:-10}]);assert.equal(i.gain,-1000);assert.equal(i.percent,-10);});
 test('Custo essencial exclui mês corrente, futuro e meses com mais de seis meses',()=>{const c=minimumLivingCost([{reference_month:'2026-04-01',essential_amount:9000},{reference_month:'2026-09-01',essential_amount:100},{reference_month:'2026-10-01',essential_amount:200},{reference_month:'2026-11-01',essential_amount:9000},{reference_month:'2026-12-01',essential_amount:9000}],'2026-11-05');assert.equal(c.average,15000);assert.equal(c.months,2);assert.equal(c.basis,'average');});
 test('Custo essencial sem histórico distingue base atual de média',()=>{assert.equal(minimumLivingCost([{reference_month:'2026-11-01',essential_amount:120}],'2026-11-05').basis,'current');assert.equal(minimumLivingCost([],'2026-11-05').average,null);});

@@ -64,9 +64,9 @@ export function debtDashboard(rows: Row[]) {
 }
 
 export function investmentDashboard(positions: Row[]) {
-  const active = positions.filter(p => flag(p.is_active));
+  const active = positions.filter(p => flag(p.is_active) && (moneyCents(p.current_value) > 0 || moneyCents(p.cost_basis) > 0));
   const total = active.reduce((n,p) => n+moneyCents(p.current_value),0);
-  const principal = active.every(p => p.cost_basis != null) ? active.reduce((n,p) => n+moneyCents(p.cost_basis),0) : null;
+  const principal = active.every(p => p.cost_basis != null && (moneyCents(p.cost_basis) > 0 || moneyCents(p.current_value) === 0)) ? active.reduce((n,p) => n+moneyCents(p.cost_basis),0) : null;
   const hasBasis = active.length > 0 && active.every(p => p.estimated_return != null);
   const gain = hasBasis ? active.reduce((n,p) => n+moneyCents(p.estimated_return),0) : null;
   return { total, principal, gain, percent: gain != null && principal != null && principal > 0 ? gain/principal*100 : null,

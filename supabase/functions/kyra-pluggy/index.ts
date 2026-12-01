@@ -55,7 +55,7 @@ async function runSync(run: string, begin: string) {
   const rolling = new Date(Date.parse(today+"T12:00:00Z")-90*86400000).toISOString().slice(0,10);
   begin=begin>rolling?begin:rolling;
   const problems:{item:number,item_id:string,code:string}[]=[];
-  let accounts=0, entries=0;
+  let accounts=0, entries=0, investments=0, datedBills=0;
   for (const [index,item] of items.entries()) {
     try {
       const info=await get("/items/"+item,"item");
@@ -69,6 +69,7 @@ async function runSync(run: string, begin: string) {
           if(!uuid.test(a.id) || a.itemId!==item) throw new SyncError("account_identity_mismatch");
           if(!["BANK","CREDIT"].includes(a.type)) continue;
           const bills=new Map<string,string>();
+          const reports:Obj[]=[];
           if(a.type==="CREDIT") {
             let billPage=1;
             while(true) {
@@ -80,7 +81,11 @@ async function runSync(run: string, begin: string) {
               }
               if(!Array.isArray(b?.results)) throw new SyncError("invalid_bill_page");
               for(const bill of b.results) {
-                if(bill.id && bill.dueDate) bills.set(bill.id,bill.dueDate.slice(0,10));
+                if(bill.id && bill.dueDate) {
+                  const due=bill.dueDate.slice(0,10);
+                  bills.set(bill.id,due);
+                  reports.push({id:bill.id,due,total:bill.totalAmount,currency:bill.totalAmountCurrencyCode});
+                }
               }
               if(!b.totalPages || billPage>=b.totalPages) break;
               billPage++;
@@ -108,15 +113,37 @@ async function runSync(run: string, begin: string) {
             owner_key:await nameKey(a.owner),holder:a.owner?.trim().split(/\s+/)[0]||null,balance:a.balance,available:a.creditData?.availableCreditLimit,asof:a.updatedAt||info.lastUpdatedAt},
             p_entries:rows,p_from:begin,p_to:today});
           accounts++; entries+=rows.length;
+          if(reports.length) {
+            await rpc("products",{p_run:run,p_item:item,p_card:a.id,p_bills:reports,p_assets:null});
+            datedBills+=reports.length;
+          }
         }
         if(page>=list.totalPages || !list.totalPages) break;
         page++;
       } while(true);
+      const assets:Obj[]=[];
+      let assetPage=1;
+      while(true) {
+        const list=await get("/investments?itemId="+item+"&page="+assetPage,"investments");
+        if(!Array.isArray(list?.results)) throw new SyncError("invalid_investment_page");
+        for(const asset of list.results) {
+          if(!uuid.test(asset.id) || asset.itemId!==item || !asset.currencyCode || !asset.name)
+            throw new SyncError("invalid_investment_identity");
+          if(asset.status==="ACTIVE" && (typeof asset.balance!=="number" || !Number.isFinite(asset.balance)))
+            throw new SyncError("invalid_investment_balance");
+          assets.push({id:asset.id,title:asset.name,currency:asset.currencyCode,status:asset.status,
+            net:asset.balance,basis:asset.amountOriginal,product:asset.subtype||asset.type,valued_on:asset.date?.slice(0,10)});
+        }
+        if(!list.totalPages || assetPage>=list.totalPages) break;
+        assetPage++;
+      }
+      await rpc("products",{p_run:run,p_item:item,p_assets:assets,p_card:null,p_bills:null});
+      investments+=assets.length;
     } catch(e) {
       problems.push({item:index+1,item_id:item,code:e instanceof SyncError?e.message:"provider_or_network_error"});
     }
   }
-  return {items:items.length,accounts,entries,problems};
+  return {items:items.length,accounts,entries,investments,datedBills,problems};
 }
 Deno.serve(async req=>{
   const token=req.headers.get("X-Kyra-Job");

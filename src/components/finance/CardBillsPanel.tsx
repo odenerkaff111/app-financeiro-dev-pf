@@ -22,6 +22,15 @@ function Dialog({ title, busy, close, children }: { title: string; busy: boolean
   </dialog>;
 }
 
+export function BankBillObservation({ bill }: { bill: CardBill }) {
+  if (!bill.bank_origin) return null;
+  return <div className="my-2 space-y-1 text-sm text-slate-600">
+    <p>{bill.bank_origin === 'pluggy_bill' ? 'Fatura fechada pelo banco' : 'Fatura informada pelo app do banco'} em {dateLabel(bill.bank_observed_on)} · {money(bill.bank_reported_total)}</p>
+    {bill.bank_reported_future != null && <p>Próximas faturas naquela data · {money(bill.bank_reported_future)}</p>}
+    {Number(bill.bank_difference) !== 0 && <p>Diferença entre o total bancário e os itens cadastrados · {money(bill.bank_difference)}</p>}
+  </div>;
+}
+
 export function BillItemList({ items, unallocated = 0 }: { items: CardBillItem[]; unallocated?: number }) {
   return <ul className="divide-y divide-[#0D1B2A]/10 text-sm" aria-label="Itens da fatura">
     {items.map(t => <li key={t.id} className="flex items-start justify-between gap-3 py-3">
@@ -113,7 +122,7 @@ export function CardBillsPanel() {
             <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FBFAF7] p-4"><div className="flex min-w-0 items-center gap-3"><span className="rounded-xl bg-[#0D1B2A]/5 p-2.5"><CreditCard size={20}/></span><div className="min-w-0"><h3 className="break-words font-semibold">{card.card_owner_type === 'third_party' ? card.card_holder_name || card.card_name : card.card_name}</h3><p className="mt-0.5 text-xs text-slate-500">{card.card_owner_type === 'third_party' ? 'Cartão de terceiro' : 'Cartão próprio'}{card.institution_name ? ` · ${card.institution_name}` : ''}</p></div></div><div><p className="text-right text-lg font-semibold tabular-nums">{money(total.remaining > 0 ? total.remaining : total.paid)}</p><p className="text-xs text-slate-500">{total.remaining > 0 ? 'a pagar' : 'fatura quitada'}</p></div></div>
             {openBills.length > 1 && <div className="m-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><p>Há {openBills.length} vencimentos cadastrados neste mês. Confira se pertencem à mesma fatura.</p>{canWrite && openBills.every(b => cents(b.paid_amount) === 0) && <button className={`${outline} mt-2`} onClick={() => open({ kind: 'merge', bills: openBills })}>Conferir e unificar vencimento</button>}</div>}
             {group.map(b => <details key={`${b.id}:${b.version_token}`} className="border-t border-[#0D1B2A]/10 p-4"><summary className="cursor-pointer text-sm font-medium"><span className="mr-2 inline-flex align-middle"><CalendarDays size={15}/></span>Vencimento {dateLabel(b.due_date)} · {b.item_count} {b.item_count === 1 ? 'item' : 'itens'} · {money(cents(b.remaining_amount) > 0 ? b.remaining_amount : b.paid_amount)} {cents(b.remaining_amount) > 0 ? 'a pagar' : 'pago'}</summary>
-              <div className="mt-3"><BillItemList items={statementItems(items, b.id)} unallocated={Number(b.unallocated_amount)}/><div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3"><p className="text-xs text-slate-500">Total {money(b.total_amount)} · Pago {money(b.paid_amount)}</p>{canWrite && cents(b.remaining_amount) > 0 && <button className={btn} onClick={() => open({ kind: 'pay', bill: b })}>Pagar fatura inteira</button>}</div></div>
+              <div className="mt-3"><BankBillObservation bill={b}/><BillItemList items={statementItems(items, b.id)} unallocated={Number(b.unallocated_amount)}/><div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3"><p className="text-xs text-slate-500">Total {money(b.total_amount)} · Pago {money(b.paid_amount)}</p>{canWrite && cents(b.remaining_amount) > 0 && <button className={btn} onClick={() => open({ kind: 'pay', bill: b })}>Pagar fatura inteira</button>}</div></div>
             </details>)}
           </article>;
         })}
