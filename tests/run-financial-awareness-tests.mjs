@@ -25,7 +25,7 @@ const bill = (id = 'dec', extra = {}) => ({ id, account_id: 'card', card_name: '
 const costs = d => chargeSummary(d, '2026-11', '2026-11-22');
 const base = () => ({ ...empty(), accounts: [account(), account('reserve', { type: 'investment', balance: 2000 })], transactions: [
   tx('renda', 2000, { type: 'income', occurred_on: '2026-11-01', paid_at: '2026-11-01T15:00:00Z' }),
-  tx('mensalidade', 100, { due_date: '2026-11-10', paid_at: '2026-11-10T15:00:00Z', metadata: { origin: 'dashboard_obligation_settlement' } }),
+  tx('mensalidade', 100, { is_essential: true, due_date: '2026-11-10', paid_at: '2026-11-10T15:00:00Z', metadata: { origin: 'dashboard_obligation_settlement' } }),
   tx('aporte', 100, { type: 'investment_contribution' }),
   tx('conta-futura', 500, { status: 'planned', due_date: '2026-12-05', paid_at: null }),
 ] });
@@ -54,17 +54,33 @@ test('Sem dados a classificação é desconhecida, não verde', () => { assert.e
 test('Faixas de classificação respeitam os limites', () => { assert.equal(healthBand(39).tone, 'critical'); assert.equal(healthBand(40).tone, 'attention'); assert.equal(healthBand(59).tone, 'attention'); assert.equal(healthBand(60).tone, 'balanced'); assert.equal(healthBand(79).tone, 'balanced'); assert.equal(healthBand(80).tone, 'healthy'); });
 test('Limite de crédito não vira saldo ou reserva', () => { const d = base(); d.accounts[0].balance = 0; d.accounts[1].balance = 0; d.accounts.push(account('cc', { type: 'credit_card', available_credit: 999999 })); assert.equal(health(d).pillars.find(p => p.id === 'reserve').points, 0); });
 test('Atraso em conta mantém a faixa no máximo em Atenção', () => { const d = base(); d.transactions.push(tx('atraso', 1, { status: 'planned', occurred_on: '2026-11-01', due_date: '2026-11-21' })); assert.ok(health(d).score <= 59); assert.ok(health(d).overdue > 0); });
-test('Atraso de trinta dias e limite negativo têm trava Crítica', () => { const d = base(); d.transactions.push(tx('atraso', 1, { status: 'planned', occurred_on: '2026-10-01', due_date: '2026-10-20' })); assert.ok(health(d).score <= 39); const e = base(); e.accounts.push(account('cc', { type: 'credit_card', available_credit: -0.01 })); assert.ok(health(e).score <= 39); });
+test('Atraso e limite negativo preservam o piso quando os essenciais estão pagos', () => { const d = base(); d.transactions.push(tx('atraso', 1, { status: 'planned', occurred_on: '2026-10-01', due_date: '2026-10-20' })); assert.equal(health(d).score, 40); const e = base(); e.accounts.push(account('cc', { type: 'credit_card', available_credit: -0.01 })); assert.equal(health(e).score, 40); });
 test('Pagamento de conta após vencimento não é considerado pontual', () => { const d = base(); d.transactions[1].paid_at = '2026-11-19T15:00:00Z'; assert.equal(health(d).pillars.find(p => p.id === 'timing').points, 0); });
 test('Compras de padaria não diluem os atrasos dos boletos', () => { const d = base(); d.transactions[1].paid_at = '2026-11-19T15:00:00Z'; d.transactions.push(...Array.from({ length: 20 }, (_, i) => tx('pão' + i, 1))); assert.equal(health(d).pillars.find(p => p.id === 'timing').points, 0); });
 test('Pix parcelado em seis linhas é uma operação para o score', () => { const d = base(); d.transactions.push(...Array.from({ length: 6 }, (_, i) => tx('pix' + i, 100, { status: 'planned', installment_group_id: 'g', metadata: { credit_pix: true } }))); const p = health(d).pillars.find(p => p.id === 'credit'); assert.equal(p.points, 0); assert.match(p.detail, /^1 operação/); });
-test('Empréstimo familiar reduz dependência sem inventar renda', () => { const d = base(); d.transactions.push(tx('empréstimo', 2000, { type: 'debt_received' })); assert.equal(health(d).pillars.find(p => p.id === 'credit').points, 7.5); });
-test('Transferência própria não compensa a dependência de empréstimo', () => { const d = base(); d.transactions.push(tx('empréstimo', 2000, { type: 'debt_received' }), tx('transfer', 999999, { type: 'transfer' })); assert.equal(health(d).pillars.find(p => p.id === 'credit').points, 7.5); });
-test('Sem aporte no mês o peso perdido é apenas o hábito de guardar', () => { const d = base(); d.transactions = d.transactions.filter(t => t.type !== 'investment_contribution'); d.transactions.push(tx('compra', 1)); assert.equal(health(d).pillars.find(p => p.id === 'saving').points, 0); assert.equal(health(d).score, 90); });
+test('Empréstimo familiar reduz dependência sem inventar renda', () => { const d = base(); d.transactions.push(tx('empréstimo', 2000, { type: 'debt_received' })); assert.equal(health(d).pillars.find(p => p.id === 'credit').points, 4.5); });
+test('Transferência própria não compensa a dependência de empréstimo', () => { const d = base(); d.transactions.push(tx('empréstimo', 2000, { type: 'debt_received' }), tx('transfer', 999999, { type: 'transfer' })); assert.equal(health(d).pillars.find(p => p.id === 'credit').points, 4.5); });
+test('Sem aporte no mês o peso perdido é apenas o hábito de guardar', () => { const d = base(); d.transactions = d.transactions.filter(t => t.type !== 'investment_contribution'); d.transactions.push(tx('compra', 1)); assert.equal(health(d).pillars.find(p => p.id === 'saving').points, 0); assert.equal(health(d).score, 94); });
 test('Parcela de cartão não duplica a fatura nos próximos compromissos', () => { const d = base(); d.statements = [bill()]; d.transactions.push(tx('item', 100, { status: 'planned', due_date: '2026-12-09', card_statement_id: 'dec' })); const before = health(d).pillars.find(p => p.id === 'coverage').detail; d.transactions.pop(); assert.equal(health(d).pillars.find(p => p.id === 'coverage').detail, before); });
 test('Dívida sem agenda é limitação explícita', () => { const d = base(); d.debts = [{ id: 'd', current_balance: 1000 }]; assert.ok(health(d).warnings.some(w => /agenda completa/.test(w))); });
-test('Regra sem custo essencial normaliza pesos conhecidos e informa a limitação', () => { const h = financialHealth(base(), '2026-11-22', null); assert.equal(h.coverage, 75); assert.equal(h.score, 100); assert.ok(h.warnings.some(w => /normalizados/.test(w))); });
+test('Ausência de custo essencial não inventa pontos de reserva', () => { const h = financialHealth(base(), '2026-11-22', null); assert.equal(h.coverage, 85); assert.equal(h.score, 85); assert.ok(h.warnings.some(w => /sem dados/.test(w))); });
 test('PF não incorpora dinheiro, juros ou compromissos da PJ', () => { const d = base(); d.accounts.push(account('pj', { account_scope: 'business', balance: 999999 })); d.transactions.push(tx('pj', 100000, { account_id: 'pj', financial_scope: 'business', metadata: { financing_cost_amount: 10000 } })); assert.equal(health(d).score, 100); assert.equal(costs(d).paid, 0); });
+test('Com metade dos essenciais pagos a base vale 20 e um limite negativo ainda pode deixar a nota abaixo de 40', () => {
+ const d=base();d.accounts.push(account('cc',{type:'credit_card',available_credit:-2}));
+ d.transactions.push(tx('conta a pagar',100,{is_essential:true,status:'planned',due_date:'2026-11-27'}));
+ const h=health(d);assert.equal(h.pillars[0].points,20);assert.ok(h.score<40);
+});
+test('Recorrência essencial ainda não gerada entra na cobertura e um registro cancelado não a recria', () => {
+ const d=base();d.recurring=[{id:'agua',type:'expense',amount:100,is_active:true,auto_generate:true,is_essential:true,day_of_month:25,starts_on:'2026-01-01'}];
+ assert.equal(health(d).pillars[0].points,20);d.transactions.push(tx('dispensada',100,{status:'cancelled',recurrence_key:'agua',due_date:'2026-11-25'}));
+ assert.equal(health(d).pillars[0].points,40);
+});
+test('Dívida e aporte não são requisitos para a base e falta de registros não concede o piso', () => {
+ const d=base();d.transactions=d.transactions.filter(t=>t.type!=='investment_contribution');
+ d.transactions.push(tx('financiamento',500,{debt_id:'banco',status:'overdue',is_essential:true}));
+ assert.equal(health(d).pillars[0].points,40);assert.ok(health(d).score>=40);
+ d.transactions=d.transactions.filter(t=>t.id!=='mensalidade');assert.equal(health(d).pillars[0].points,null);
+});
 test('Modelo é determinístico e não altera a entrada', () => { const d = base(), copy = JSON.stringify(d); assert.deepEqual(health(d), health(d)); costs(d); assert.equal(JSON.stringify(d), copy); });
 test('Mudar filtro para setembro não reescreve score da posição atual', () => { const d = base(); d.essentialMonths = [{ reference_month: '2026-10-01', essential_amount: 1000 }]; assert.deepEqual(buildModernDashboard(d, '2026-09', '2026-11-22').awareness.health, buildModernDashboard(d, '2026-11', '2026-11-22').awareness.health); });
 const cards = () => [account('card', { type: 'credit_card', institution_name: 'Banco', balance: 99999, available_credit: 99999 })];

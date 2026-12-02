@@ -8,7 +8,7 @@ const positive = (value: unknown) => Math.max(0, moneyCents(value));
 const addDays = (day: string, count: number) => new Date(Date.parse(day + 'T12:00:00Z') + count * 86400000).toISOString().slice(0, 10);
 
 /** Defense in depth: this indicator must never mix business and personal data. */
-function personal(data: FamilyData): FamilyData {
+export function personalData<T extends FamilyData>(data: T): T {
   const businessAccounts = new Set(data.accounts.filter(a => a.account_scope === 'business').map(a => str(a.id)));
   const accounts = data.accounts.filter(a => a.account_scope !== 'business');
   const statements = data.statements.filter(s => !businessAccounts.has(str(s.account_id)) && s.financial_scope !== 'business');
@@ -56,7 +56,7 @@ function chargeComponent(t: Row, categories: Map<string, Row>): { amount: number
 }
 
 export function chargeSummary(input: FamilyData, month: string, today = brazilDay()): ChargeSummary {
-  const data = personal(input), { start, end } = monthRange(month), categories = new Map(data.categories.map(c => [str(c.id), c]));
+  const data = personalData(input), { start, end } = monthRange(month), categories = new Map(data.categories.map(c => [str(c.id), c]));
   const statements = new Map(data.statements.map(s => [str(s.id), s]));
   const paidEntries: ChargeEntry[] = [], pendingEntries: ChargeEntry[] = [];
   const unknown = new Set<string>();
@@ -100,10 +100,50 @@ export function healthBand(score: number | null): Pick<FinancialHealth, 'categor
   return { category: 'Saudável', tone: 'healthy' };
 }
 
+function basicCoverage(data: FamilyData, today: string): HealthPillar {
+  const month = today.slice(0, 7), end = monthRange(month).end;
+  const categories = new Map(data.categories.map(row => [str(row.id), row]));
+  const isBasic = (row: Row) => {
+    const category = categories.get(str(row.category_id));
+    if (row.type !== 'expense' || row.debt_id || category?.group_type === 'debt' ||
+        /financiament|empr[eé]stimo|pix parcelado/i.test(str(row.description))) return false;
+    return category?.group_type === 'essential' || flag(category?.is_essential) ||
+      (category?.group_type !== 'lifestyle' && (flag(row.is_essential) || flag(meta(row).is_essential)));
+  };
+  const cycle = (t: Row) => str(meta(t).recurrence_charge_month || meta(t).generated_for ||
+    str(t.due_date || t.occurred_on).slice(0, 7));
+  const confirmed = new Set(data.transactions.filter(t => t.status !== 'cancelled' && t.recurrence_key &&
+    !flag(t.card_forecast)).map(t => str(t.recurrence_key) + ':' + cycle(t)));
+  let paid = 0, outstanding = 0;
+  for (const t of data.transactions) {
+    if (!isBasic(t) || t.status === 'cancelled' || flag(meta(t).settlement_completed)) continue;
+    if (flag(t.card_forecast) && confirmed.has(str(t.recurrence_key) + ':' + cycle(t))) continue;
+    const due = str(t.due_date || t.occurred_on);
+    if (!due.startsWith(month)) continue;
+    if (t.status === 'paid' && paidDay(t) <= today) paid += positive(t.amount);
+    else if (['planned','overdue'].includes(str(t.status))) outstanding += positive(t.amount);
+  }
+  for (const r of data.recurring ?? []) {
+    if (!isBasic(r) || !flag(r.is_active) || !flag(r.auto_generate) || flag(r.is_variable)) continue;
+    // Card cycles have their own charge/bill months. The item is counted at its invoice due date.
+    if (r.credit_card_account_id) continue;
+    const due = month + '-' + String(Math.min(Number(end.slice(8)), Math.max(1, Number(r.day_of_month) || 1))).padStart(2,'0');
+    if (due < str(r.starts_on) || r.ends_on && due > str(r.ends_on)) continue;
+    const recorded = data.transactions.some(t => t.recurrence_key === r.id && cycle(t) === month ||
+      t.status === 'paid' && t.description === r.description && t.category_id === r.category_id &&
+      t.account_id === r.account_id && paidDay(t).startsWith(month) && moneyCents(t.amount) === moneyCents(r.amount));
+    if (!recorded) outstanding += positive(r.amount);
+  }
+  const total = paid + outstanding;
+  return { id:'basic', name:'Essenciais do mês', max:40, points:total ? 40 * paid / total : null,
+    detail:total ? currency(paid) + ' pagos e ' + currency(outstanding) + ' pendentes entre os essenciais do mês.' : 'Ainda faltam despesas essenciais registradas para este mês.',
+    rule:'A proporção dos essenciais do mês efetivamente pagos vale até 40 pontos. Com todos os essenciais registrados quitados, esses 40 pontos ficam garantidos.' };
+}
+
 /** Personal, explainable heuristic. It is not a bank credit score or a validated predictive model. */
 export function financialHealth(input: FamilyData, today: string, essentialMonthly: number | null): FinancialHealth {
   if (!validDay(today)) throw new Error('Data de referência inválida.');
-  const data = personal(input), since = addDays(today, -89), horizon = addDays(today, 30), month = today.slice(0, 7);
+  const data = personalData(input), since = addDays(today, -89), horizon = addDays(today, 30), month = today.slice(0, 7);
   const transactions = data.transactions.filter(live), statements = data.statements.filter(s => positive(s.total_amount) > 0);
   const accounts = data.accounts.filter(a => flag(a.is_active));
   const cash = accounts.filter(a => ['checking', 'savings', 'wallet', 'cash'].includes(str(a.type))).reduce((n, a) => n + moneyCents(a.balance), 0);
@@ -153,36 +193,38 @@ export function financialHealth(input: FamilyData, today: string, essentialMonth
   const overdue = openLate.reduce((n, t) => n + positive(t.amount), 0) + lateBills.reduce((n, s) => n + positive(s.remaining_amount), 0);
   const resources = Math.max(0, cash + expectedIncome);
   const pillars: HealthPillar[] = [
-    { id: 'timing', name: 'Pagamentos em dia', max: 25, points: knownTiming ? 25 * onTime / knownTiming : null,
+    basicCoverage(data, today),
+    { id: 'timing', name: 'Pagamentos em dia', max: 15, points: knownTiming ? 15 * onTime / knownTiming : null,
       detail: knownTiming ? `${onTime} de ${knownTiming} vencimentos conhecidos em dia; ${lateCount} em atraso ou pagos com atraso.` : 'Sem pagamentos com vencimento e baixa suficientes para avaliar.',
-      rule: '25 × proporção de contas e faturas pagas no prazo nos últimos 90 dias. Pendências antigas em atraso também entram. Compras do dia a dia não são tratadas como boletos.' },
-    { id: 'reserve', name: 'Fôlego financeiro', max: 25, points: essentialMonthly != null && essentialMonthly > 0 ? 25 * Math.min(1, Math.max(0, cash + reserve) / (essentialMonthly * 3)) : null,
+      rule: '15 × proporção de contas e faturas pagas no prazo nos últimos 90 dias. Pendências antigas em atraso também entram. Compras do dia a dia não são tratadas como boletos.' },
+    { id: 'reserve', name: 'Fôlego financeiro', max: 15, points: essentialMonthly != null && essentialMonthly > 0 ? 15 * Math.min(1, Math.max(0, cash + reserve) / (essentialMonthly * 3)) : null,
       detail: essentialMonthly != null && essentialMonthly > 0 ? `${currency(Math.max(0, cash + reserve))} em contas e investimentos para ${currency(essentialMonthly)} de custo essencial mensal.` : 'Custo essencial ainda sem base para medir o fôlego.',
-      rule: '25 × patrimônio positivo em contas e investimentos ÷ três meses de custo essencial, limitado a 25. Investimentos podem exigir resgate; crédito e dinheiro emprestado a receber não são reserva disponível.' },
-    { id: 'coverage', name: 'Compromissos próximos', max: 25, points: required > 0 ? 25 * Math.min(1, resources / required) : recent.length ? 25 : null,
+      rule: '15 × patrimônio positivo em contas e investimentos ÷ três meses de custo essencial, limitado a 15. Investimentos podem exigir resgate; crédito e dinheiro emprestado a receber não são reserva disponível.' },
+    { id: 'coverage', name: 'Compromissos próximos', max: 15, points: required > 0 ? 15 * Math.min(1, resources / required) : recent.length ? 15 : null,
       detail: `${currency(resources)} de saldo e entradas previstas para ${currency(required)} pendentes até ${horizon.split('-').reverse().join('/')}.`,
-      rule: '25 × (saldo em contas + renda prevista nos próximos 30 dias) ÷ compromissos vencidos e a vencer nesse prazo, limitado a 25. Entradas previstas ainda podem atrasar. Itens do cartão são substituídos pela fatura.' },
-    { id: 'credit', name: 'Dependência de crédito', max: 15, points: recent.length ? expensiveGroups.size ? 0 : borrowed > 0 ? 15 * (1 - borrowed / (earned + borrowed)) : 15 : null,
+      rule: '15 × (saldo em contas + renda prevista nos próximos 30 dias) ÷ compromissos vencidos e a vencer nesse prazo, limitado a 15. Entradas previstas ainda podem atrasar. Itens do cartão são substituídos pela fatura.' },
+    { id: 'credit', name: 'Dependência de crédito', max: 9, points: recent.length ? expensiveGroups.size ? 0 : borrowed > 0 ? 9 * (1 - borrowed / (earned + borrowed)) : 9 : null,
       detail: expensiveGroups.size ? `${expensiveGroups.size} operação(ões) de Pix no crédito ou parcelado nos últimos 90 dias.` : borrowed > 0 ? `${currency(borrowed)} recebidos como empréstimo nos últimos 90 dias.` : 'Nenhum empréstimo ou Pix parcelado identificado nos últimos 90 dias.',
-      rule: 'Pix no crédito/parcelado nos últimos 90 dias: 0 de 15. Sem esses Pix, reduz a nota pela proporção de empréstimos entre as entradas de renda e empréstimo. Transferências próprias não são renda.' },
-    { id: 'saving', name: 'Hábito de guardar', max: 10, points: monthActivity ? contribution > 0 ? 10 : 0 : null,
+      rule: 'Pix no crédito/parcelado nos últimos 90 dias: 0 de 9. Sem esses Pix, reduz a nota pela proporção de empréstimos entre as entradas de renda e empréstimo. Transferências próprias não são renda.' },
+    { id: 'saving', name: 'Hábito de guardar', max: 6, points: monthActivity ? contribution > 0 ? 6 : 0 : null,
       detail: contribution > 0 ? `${currency(contribution)} destinados a investimentos neste mês até hoje.` : 'Nenhum aporte registrado neste mês até hoje.',
-      rule: '10 pontos se há aporte efetivo em investimento no mês atual; 0 se há movimentações no mês e nenhum aporte. Esse sinal tem peso menor e não pressupõe que investir seja prioridade diante de contas essenciais atrasadas.' },
+      rule: '6 pontos se há aporte efetivo em investimento no mês atual; 0 se há movimentações no mês e nenhum aporte. Esse sinal tem peso menor e não pressupõe que investir seja prioridade diante de contas essenciais atrasadas.' },
   ];
+  const basics = pillars[0].points;
   const coverage = pillars.filter(p => p.points != null).reduce((n, p) => n + p.max, 0);
-  const enough = coverage >= 70 && recent.length >= 3 && accounts.length > 0;
-  let score = enough ? Math.round(pillars.reduce((n, p) => n + (p.points ?? 0), 0) / coverage * 100) : null;
+  const enough = accounts.length > 0 && (basics === 40 || recent.length >= 3 && coverage >= 30);
+  let score = enough ? Math.round(pillars.reduce((sum, p) => sum + (p.points ?? 0), 0)) : null;
   const warnings: string[] = [];
   const oldest = [...openLate.map(t => str(t.due_date)), ...lateBills.map(s => str(s.due_date))].sort()[0];
   const negativeCredit = accounts.some(a => a.type === 'credit_card' && a.card_owner_type !== 'third_party' && a.available_credit != null && moneyCents(a.available_credit) < 0);
   if (score != null && (negativeCredit || oldest && oldest <= addDays(today, -30))) {
-    score = Math.min(score, 39); warnings.push('Atraso de 30 dias ou mais, ou limite próprio negativo, limita a classificação à faixa Crítica.');
+    score = Math.max(basics === 40 ? 40 : 0, Math.min(score, 39)); warnings.push('Atraso de 30 dias ou mais ou limite próprio negativo restringe a nota a 39, com piso de 40 quando os essenciais do mês estão todos pagos.');
   } else if (score != null && (overdue > 0 || resources < required)) {
     score = Math.min(score, 59); warnings.push('Pendências vencidas ou saldo projetado insuficiente limitam a classificação à faixa Atenção.');
   }
   if (missingSchedule || unknownDue) warnings.push('Há dívidas sem agenda completa ou compromissos sem data; a cobertura dos próximos dias está incompleta.');
   if (accounts.some(a => flag(a.reconciliation_required))) warnings.push('Há conta ou cartão com conciliação pendente; confira o extrato para melhorar a precisão.');
-  if (coverage < 100) warnings.push('Regras sem dados foram excluídas e os pesos conhecidos foram normalizados.');
+  if (coverage < 100) warnings.push('Há regras sem dados. Seus pontos ficam em aberto até haver registro suficiente.');
   if (expectedIncome > 0) warnings.push('A cobertura considera entradas previstas, que ainda não estão disponíveis.');
   const insights: HealthInsight[] = [];
   if (overdue > 0) insights.push({ id: 'late', title: 'Comece pelos vencimentos em atraso', detail: `Há ${currency(overdue)} pendentes vencidos. Confira as contas essenciais e organize as datas e os valores a negociar.` });
@@ -191,5 +233,5 @@ export function financialHealth(input: FamilyData, today: string, essentialMonth
   if (essentialMonthly != null && cash + reserve < essentialMonthly) insights.push({ id: 'reserve', title: 'Construa uma margem para os imprevistos', detail: 'Depois de organizar as contas essenciais e os créditos mais caros, defina um valor pequeno e possível de guardar.' });
   if (!insights.length && score != null) insights.push({ id: 'maintain', title: 'Mantenha o que está funcionando', detail: 'Continue conferindo os vencimentos e reservando parte das entradas. A nota acompanha apenas o que está registrado.' });
   if (score == null) insights.unshift({ id: 'data', title: 'Complete a visão antes de tirar conclusões', detail: 'Cadastre saldos, vencimentos e movimentações. Poucos dados não significam saúde financeira boa nem ruim.' });
-  return { score, ...healthBand(score), pillars, insights: insights.slice(0, 3), warnings, coverage, today, since, horizon, version: 'Kyra 1.0', overdue, lateCount };
+  return { score, ...healthBand(score), pillars, insights: insights.slice(0, 3), warnings, coverage, today, since, horizon, version: 'Kyra 2.0', overdue, lateCount };
 }

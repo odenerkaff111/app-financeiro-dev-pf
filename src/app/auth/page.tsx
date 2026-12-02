@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  useState,
+  useEffect, useState,
 } from "react";
 import {
   useRouter,
@@ -51,6 +51,8 @@ export default function AuthPage() {
     message,
     setMessage,
   ] = useState("");
+
+  useEffect(()=>{setEmail(localStorage.getItem('kyra:device:email') || '');}, []);
 
   async function handleLogin(
     event:

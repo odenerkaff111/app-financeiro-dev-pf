@@ -36,13 +36,15 @@ test('Todas as rotas de API usam autenticacao de usuario ou segredo dedicado', (
     const name = rel(file);
     const source = fs.readFileSync(file, 'utf8');
     const cronGuard = cronGuards.get(name);
-    const guarded = cronGuard
+    const deviceRoute = name === 'src/app/api/device-pin/route.ts' &&
+      source.includes('kyra_device_') && source.includes('req.cookies.get(cookie)') && source.includes('sameOrigin');
+    const guarded = deviceRoute || (cronGuard
       ? source.includes(cronGuard)
       : source.includes('authorize(request)') || source.includes('auth.getUser') ||
         (source.includes('familyAuthorize(') && source.includes('@/lib/family-server')) ||
         (source.includes('businessAccess(request') && source.includes('@/lib/business/server') && fs.readFileSync('src/lib/business/server.ts','utf8').includes('return familyAuthorize(request,')) ||
         (source.includes('chatAccess(request,') && source.includes('@/lib/chat-server')) ||
-        (source.includes('prepareRegistrar(request)') && source.includes('@/lib/registrar') && fs.readFileSync('src/lib/registrar.ts','utf8').includes('await familyAuthorize('));
+        (source.includes('prepareRegistrar(request)') && source.includes('@/lib/registrar') && fs.readFileSync('src/lib/registrar.ts','utf8').includes('await familyAuthorize(')));
     if (!guarded) unguarded.push(name);
   }
   assert.deepEqual(unguarded, []);

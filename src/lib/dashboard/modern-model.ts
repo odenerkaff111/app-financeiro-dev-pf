@@ -1,6 +1,6 @@
 import { buildFamilyOverview, brazilDay, moneyCents, monthRange, paidDay, meta, flag, str, type FamilyData, type Row } from '@/lib/family-finance';
 import { upcomingCardInvoices, type InvoiceAccount } from '@/lib/dashboard/card-invoices';
-import { chargeSummary, financialHealth } from '@/lib/dashboard/financial-awareness';
+import { chargeSummary, financialHealth, personalData } from '@/lib/dashboard/financial-awareness';
 import { type CardBill } from '@/lib/card-statements';
 
 export type DashboardData = FamilyData & { investmentPositions: Row[]; essentialMonths: Row[] };
@@ -36,6 +36,12 @@ export function realizedDashboard(data: FamilyData, month: string) {
     if(type==='income')income+=incoming;
     if((incoming||outgoing)&&!t.account_id)unlinkedPaid++;
     if(outgoing && flag(m.estimated))estimatedOut+=outgoing;
+  }
+  for (const transfer of data.scopeTransfers ?? []) {
+    const day = paidDay(transfer);
+    if (day < start || day > end) continue;
+    if (transfer.direction === 'in') cashIn += moneyCents(transfer.amount);
+    if (transfer.direction === 'out') cashOut += moneyCents(transfer.amount);
   }
   return {cashIn,cashOut,income,investmentIn,investmentOut,unlinkedPaid,estimatedOut};
 }
@@ -110,7 +116,8 @@ export function spendingDistribution(data: FamilyData, month: string) {
   return {total,groups:spendingGroups.map(g=>({...g,amount:totals.get(g.id)!,percent:total ? totals.get(g.id)!/total*100 : 0}))};
 }
 
-export function buildModernDashboard(data: DashboardData, month: string, today=brazilDay()) {
+export function buildModernDashboard(input: DashboardData, month: string, today=brazilDay()) {
+  const data = personalData(input);
   const realized=realizedDashboard(data,month);
   const view={...buildFamilyOverview(data,month,today),...realized};
   const investments=investmentDashboard(data.investmentPositions);
@@ -126,17 +133,21 @@ export function buildModernDashboard(data: DashboardData, month: string, today=b
   const monthItems=view.items.filter(i=>i.due && i.due>=view.start && i.due<=view.end);
   const planning=monthItems.filter(i=>i.kind==='planning').reduce((s,i)=>s+i.amount,0);
   const past=month<today.slice(0,7);
-  const result=past ? view.cashIn-view.cashOut : view.forecast.end;
+  const creditAvailable=view.accounts.filter(a=>a.active && !a.thirdParty && (a.type==='credit_card' || a.type==='checking')).reduce((sum,a)=>sum+(a.credit ?? 0),0);
+  const pendingOut=view.required+planning;
+  const result=past ? view.cashIn-view.cashOut : (month===today.slice(0,7) ? view.cash : 0)+view.receivable-pendingOut;
+  const priorOverdue=view.items.filter(i=>i.direction==='out' && i.due && i.due<view.start && i.due<today).reduce((sum,i)=>sum+i.amount,0);
   const missingDebtSchedule=data.debts.some(d=>d.status!=='cancelled' && moneyCents(d.projected_balance ?? d.current_balance)>0
     && !data.transactions.some(t=>t.debt_id===d.id && pending(t)));
-  return {view,accounts,ownCards,bankCash,physicalCash,totalMoney:view.cash+investments.total,investments,debts,bills,loans,awareness,
+  return {view,accounts,ownCards,bankCash,physicalCash,creditAvailable,priorOverdue,totalMoney:view.cash+creditAvailable,investments,debts,bills,loans,awareness,
     lent:loans.reduce((s,l)=>s+moneyCents(l.remaining_amount),0),cost,spending:spendingDistribution(data,month),
-    pendingIn:view.receivable,pendingOut:view.required,planning,result,past,partial:view.undated>0 || missingDebtSchedule,
+    pendingIn:view.receivable,pendingOut,planning,result,past,partial:view.undated>0 || missingDebtSchedule,
     next:monthItems.filter(i=>i.kind!=='planning').sort((a,b)=>(a.due||'').localeCompare(b.due||'')),
     missingDebtSchedule,realized };
 }
 
-export function annualDashboard(data: DashboardData,year:number,today=brazilDay()) {
+export function annualDashboard(input: DashboardData,year:number,today=brazilDay()) {
+  const data = personalData(input);
   return Array.from({length:12},(_,i)=>{
     const month=`${year}-${String(i+1).padStart(2,'0')}`;
     const view={...buildFamilyOverview(data,month,today),...realizedDashboard(data,month)};

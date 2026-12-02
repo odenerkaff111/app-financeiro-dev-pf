@@ -13,7 +13,8 @@ function load(file) {
   new Function('module', 'exports', 'require', code)(module, module.exports, id => {
     if (id.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
     if (id === '@/lib/control/client') return { dateLabel: d => d ? d.slice(0, 10).split('-').reverse().join('/') : 'Não informado', today: () => '2026-11-22' };
-    if (id === '@/lib/supabase' || id === '@/contexts/HouseholdContext' || id === '@/components/finance/CardBillsPanel') return {};
+    if (id === '@/components/finance/CardBillsPanel') return { BankBillObservation: () => null };
+    if (id === '@/lib/supabase' || id === '@/contexts/HouseholdContext') return {};
     if (id.startsWith('@/') || id.startsWith('./')) {
       const stem = id.startsWith('@/') ? path.resolve('src', id.slice(2)) : path.resolve(path.dirname(absolute), id);
       return load(fs.existsSync(stem + '.tsx') ? stem + '.tsx' : stem + '.ts');
@@ -21,7 +22,7 @@ function load(file) {
     return nativeRequire(id);
   }); return module.exports;
 }
-const { FinancialAwareness, HealthDetails, ChargeDetails } = load('src/components/dashboard/FinancialAwareness.tsx');
+const { FinancialAwareness, HealthDetails, ChargeCard, ChargeDetails } = load('src/components/dashboard/FinancialAwareness.tsx');
 const { UpcomingInvoiceStrip, InvoiceDetails } = load('src/components/dashboard/ModernDashboard.tsx');
 const { financialHealth, chargeSummary } = load('src/lib/dashboard/financial-awareness.ts');
 const { upcomingCardInvoices } = load('src/lib/dashboard/card-invoices.ts');
@@ -34,11 +35,15 @@ const data = { accounts: [{ id: 'bank', name: 'Banco', balance: 1000, is_active:
 const health = financialHealth(data, '2026-11-22', 100000), charges = chargeSummary(data, '2026-11', '2026-11-22');
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 let count = 0; const test = (label, fn) => { fn(); count++; console.log('OK ' + label); };
-test('Indicadores renderizam rótulos, gauge acessível e valores pagos e futuros', () => { const html = render(FinancialAwareness, { health, charges, hidden: false, money: currency, explain() {}, showCharges() {} }); assert.match(html, /Saúde financeira/); assert.match(html, /role="img"/); assert.match(html, /20,00/); assert.match(html, /35,00/); assert.match(html, /Entender minha nota/); });
+test('Painel exibe o monitor com nota simples e mantém encargos fora da tela', () => { const html = render(FinancialAwareness, { health, charges, hidden: false, money: currency, explain() {}, showCharges() {} }); assert.match(html, /Saúde financeira/); assert.match(html, /role="img"/); assert.doesNotMatch(html, /Juros e encargos|20,00|35,00|Posição atual|Leitura parcial|\/100/); assert.match(html, /Entender minha nota/); });
+test('Card de encargos preserva valores pagos e contratados quando usado isoladamente', () => {
+ const html=render(ChargeCard,{charges,hidden:false,money:currency,showCharges(){}});
+ assert.match(html,/20,00/);assert.match(html,/35,00/);
+});
 test('Privacidade oculta valores, agulha, score e sugestões derivadas', () => { const html = render(FinancialAwareness, { health, charges, hidden: true, money: () => '••••', explain() {}, showCharges() {} }); assert.doesNotMatch(html, /20,00|35,00|<line /); assert.match(html, /Saúde financeira oculta/); assert.match(html, /disabled=""/); assert.match(html, /Valores ocultos/); });
 test('Explicação renderiza regras, limites e avisos de cobertura', () => { const html = render(HealthDetails, { health }); assert.match(html, /não é|Não é/); assert.match(html, /três meses/); assert.match(html, /30 dias/); assert.match(html, /limita|limitam/); });
 test('Detalhe mostra despesas originais e separa pagos de contratados', () => { const html = render(ChargeDetails, { charges, money: currency }); assert.match(html, /Escola de teste/); assert.match(html, /Pix de teste/); assert.match(html, /não cria outra despesa/); assert.match(html, /não é contado como juros/); });
-test('Resumo usa próxima fatura e exibe vencimento futuro', () => { const s = upcomingCardInvoices(data.accounts, data.statements, data.transactions, '2026-11-22'); const html = render(UpcomingInvoiceStrip, { ...s, hidden: false, money: currency, onOpen() {}, onManage() {} }); assert.match(html, /1\.234,56/); assert.match(html, /09\/12/); assert.match(html, /independentemente do mês/); });
+test('Resumo usa próxima fatura e exibe vencimento futuro', () => { const s = upcomingCardInvoices(data.accounts, data.statements, data.transactions, '2026-11-22'); const html = render(UpcomingInvoiceStrip, { ...s, hidden: false, money: currency, onOpen() {}, onManage() {} }); assert.match(html, /1\.234,56/); assert.match(html, /09\/12/); assert.doesNotMatch(html, /independentemente do mês|Posição atual/); });
 test('Situação de atraso e conciliação são visíveis no resumo', () => { const s = upcomingCardInvoices(data.accounts.map(a => ({ ...a, reconciliation_required: true })), data.statements, data.transactions, '2026-12-10'); const html = render(UpcomingInvoiceStrip, { ...s, hidden: false, money: currency, onOpen() {}, onManage() {} }); assert.match(html, /Em atraso/); assert.match(html, /Valor a conferir no banco/); });
 test('Detalhe da fatura conserva itens e aviso de conciliação', () => { const s = upcomingCardInvoices(data.accounts.map(a => ({ ...a, reconciliation_required: true })), data.statements, data.transactions, '2026-11-22'); const html = render(InvoiceDetails, { card: s.cards[0], transactions: data.transactions, money: currency, asOf: '2026-11-22' }); assert.match(html, /Pix de teste/); assert.match(html, /conciliação pendente/); assert.match(html, /09\/12\/2026/); });
 console.log(`\n${count} testes de renderização dos indicadores aprovados.`);

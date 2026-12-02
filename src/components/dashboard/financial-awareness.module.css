@@ -12,3 +12,6 @@
 @media(max-width:760px){.grid{grid-template-columns:1fr}.healthBody{grid-template-columns:170px minmax(0,1fr);min-height:215px}.insights>div:nth-child(2){display:block}.costBody{padding-top:20px}.futureCost{margin-top:20px}}
 @media(max-width:420px){.healthBody{grid-template-columns:136px minmax(0,1fr);gap:12px}.insights>div:nth-child(2){display:none}.heading p{font-size:12px}.heading h2{font-size:15px!important}.scoreNumber{font-size:27px}.band{font-size:16px}.costNumber{font-size:31px}.foot{font-size:11px}.details{padding:18px}.rules li>div{flex-wrap:wrap;gap:4px}.chargeList li{gap:10px}}
 @media(prefers-reduced-motion:reduce){.gauge *{transition:none}}
+
+.grid{grid-template-columns:minmax(0,1fr)}
+.healthBody{min-height:160px}.foot:has(>button:only-child){justify-content:flex-end}

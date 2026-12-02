@@ -10,6 +10,7 @@ import "./globals.css";
 import {
   AppLayout,
 } from "@/components/AppLayout";
+import { DeviceLock } from "@/components/DeviceLock";
 import { PwaServiceWorkerRegistrar } from "@/components/pwa/PwaServiceWorkerRegistrar";
 
 const montserrat =
@@ -100,9 +101,9 @@ export default function RootLayout({
         className={`${montserrat.variable} ${cormorantGaramond.variable}`}
       >
         <PwaServiceWorkerRegistrar />
-        <AppLayout>
+        <DeviceLock><AppLayout>
           {children}
-        </AppLayout>
+        </AppLayout></DeviceLock>
       </body>
     </html>
   );

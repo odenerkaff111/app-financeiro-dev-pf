@@ -291,18 +291,9 @@ export default function ConfiguracoesPage() {
         "",
       );
 
-      setName(
-        String(
-          data.user
-            .user_metadata
-            ?.name ??
-          data.user
-            .user_metadata
-            ?.full_name ??
-          "",
-        ),
-      );
-
+      const profile = await supabase.from("pf_profiles").select("name").eq("id", data.user.id).maybeSingle();
+      if (!active) return;
+      setName(profile.data?.name ?? data.user.user_metadata?.name ?? "");
       setLoading(
         false,
       );
@@ -338,16 +329,14 @@ export default function ConfiguracoesPage() {
     setError(null);
     setSuccess(null);
 
-    const {
-      error:
-        updateError,
-    } =
-      await supabase.auth.updateUser({
-        data: {
-          name:
-            name.trim(),
-        },
-      });
+    const displayName = name.trim();
+    if (!displayName || displayName.length > 100) {
+      setError("Informe um nome entre 1 e 100 caracteres.");
+      setSavingProfile(false);
+      return;
+    }
+    const { error: updateError } = await supabase.from("pf_profiles").update({name: displayName})
+      .eq("id", currentUserId).select("id").single();
 
     if (updateError) {
       setError(
@@ -703,7 +692,7 @@ export default function ConfiguracoesPage() {
             <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2">
               <label className="block">
                 <span className="mb-2 block text-sm font-medium">
-                  Nome completo
+                  Nome de exibição
                 </span>
 
                 <input

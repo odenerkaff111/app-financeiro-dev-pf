@@ -10,6 +10,7 @@ export type FamilyData = {
   budgets: Row[];
   preferences: Row[];
   recurring?: Row[];
+  scopeTransfers?: Row[];
 };
 export type FamilyAccount = {
   id: string;

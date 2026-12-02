@@ -20,9 +20,24 @@ const empty=()=>({accounts:[],transactions:[],statements:[],categories:[],debts:
 const base=()=>({...empty(),accounts:[a('bank','checking',21.80),a('cash','cash',0),a('card','credit_card',307.56,{available_credit:.86}),a('third','credit_card',4845.67,{available_credit:5000,card_owner_type:'third_party',card_holder_name:'Vanda'})]});
 const model=d=>buildModernDashboard(d,'2026-11','2026-11-05');
 const bill=(extra={})=>({id:'bill',account_id:'third',card_name:'Vanda',card_owner_type:'third_party',due_date:'2026-11-09',total_amount:100,paid_amount:0,remaining_amount:100,unallocated_amount:0,item_count:1,...extra});
-test('Saldo total não usa limite nem o valor de faturas como dinheiro',()=>{const m=model(base());assert.equal(m.totalMoney,2180);assert.equal(m.view.credit,86);assert.equal(m.ownCards.length,1);});
-test('Conta PJ e dinheiro físico participam do saldo consolidado',()=>{const d=base();d.accounts.push(a('business','checking',5,{account_scope:'business'}));d.accounts[1].balance=20;assert.equal(model(d).totalMoney,4680);});
-test('Investimentos entram uma vez e contas arquivadas ficam fora',()=>{const d=base();d.accounts.push(a('invest','investment',110),a('old','checking',999,{is_active:false}));d.investmentPositions=[{id:'invest',name:'Reserva',is_active:true,current_value:110,cost_basis:100,estimated_return:10}];assert.equal(model(d).totalMoney,13180);});
+test('Saldo soma contas e limite próprio disponível e exclui limite de terceiros',()=>{const m=model(base());assert.equal(m.totalMoney,2266);assert.equal(m.view.credit,86);assert.equal(m.ownCards.length,1);});
+test('Dinheiro físico entra no saldo PF e a conta PJ fica separada',()=>{const d=base();d.accounts.push(a('business','checking',5,{account_scope:'business'}));d.accounts[1].balance=20;assert.equal(model(d).totalMoney,4266);});
+test('Investimentos permanecem no seu card e contas arquivadas ficam fora',()=>{const d=base();d.accounts.push(a('invest','investment',110),a('old','checking',999,{is_active:false}));d.investmentPositions=[{id:'invest',name:'Reserva',is_active:true,current_value:110,cost_basis:100,estimated_return:10}];assert.equal(model(d).totalMoney,2266);});
+test('Limite próprio negativo é preservado e reduz o total sem reduzir saldo em conta',()=>{
+ const d=base();d.accounts[0].balance=1.66;d.accounts[2].available_credit=-23.29;
+ const m=model(d);assert.equal(m.totalMoney,-2163);assert.equal(m.creditAvailable,-2329);assert.equal(m.view.cash,166);
+});
+test('Repasse entre PJ e PF aparece só no fluxo da pessoa física e transferência interna é neutra',()=>{
+ const d=base();d.transactions=[t('interna',77,{type:'transfer'})];
+ d.scopeTransfers=[{id:'repasse',occurred_on:'2026-11-06',direction:'in',amount:8000},
+   {id:'aporte-pj',occurred_on:'2026-11-07',direction:'out',amount:100}];
+ const m=model(d);assert.equal(m.realized.cashIn,800000);assert.equal(m.realized.cashOut,10000);
+ assert.equal(annualDashboard(d,2026,'2026-11-30')[10].incoming,8000);
+});
+test('Pendência anterior é explícita e não distorce o resultado exclusivo do mês',()=>{
+ const d=base();d.transactions=[t('antiga',450,{status:'overdue',due_date:'2026-10-01'}),t('atual',100,{status:'planned',due_date:'2026-11-14'}),t('receita',500,{type:'income',status:'planned',due_date:'2026-11-20'})];
+ const m=model(d);assert.equal(m.priorOverdue,45000);assert.equal(m.pendingOut,10000);assert.equal(m.result,42180);
+});
 test('Limite não informado fica nulo por cartão',()=>{const d=base();d.accounts[2].available_credit=null;assert.equal(model(d).ownCards[0].credit,null);assert.equal(model(d).view.unknownCredit,1);});
 test('Pagamentos importados de dívida não duplicam o saldo histórico',()=>{const s=debtDashboard([{id:'d',creditor:'Credor',original_amount:950,paid_amount:480,baseline_paid_amount:480,current_balance:470,projected_balance:470,installment_amount:80,total_installments:12,paid_installments:6}]);assert.equal(s.paid,48000);assert.equal(s.rows[0].paidInstallments,6);assert.equal(s.rows[0].progress,480/950*100);});
 test('Encargos atualizados compõem o restante sem reescrever valor original',()=>{const s=debtDashboard([{original_amount:100,current_balance:90,projected_balance:95,paid_amount:10,accrued_interest:3,projected_penalty:2}]);assert.equal(s.original,10000);assert.equal(s.remaining,9500);assert.equal(s.charges,500);});
