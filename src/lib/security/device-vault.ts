@@ -16,11 +16,13 @@ export function discardVault(){clearMemory();localStorage.removeItem(record);loc
 export function removeLegacySession(url:string){const old='sb-'+new URL(url).hostname.split('.')[0]+'-auth-token';localStorage.removeItem(old);localStorage.removeItem(old+'-user');}
 export async function deviceAction(action:'enroll'|'open'|'forget'|'detach',pin?:string,token?:string){
  const response=await fetch('/api/device-pin',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json',...(token&&{Authorization:'Bearer '+token})},body:JSON.stringify({action,pin})});
- const data=await response.json();if(!response.ok)throw Error(data.error||'Desbloqueio indisponível.');
+ const data=await response.json().catch(()=>null);
+ const requestId=response.headers.get('X-Kyra-Request-Id');
+ if(!response.ok||!data){const code=typeof data?.code==='string'&&/^[A-Z_]{3,50}$/.test(data.code)?data.code:'DEVICE_RESPONSE_ERROR';const ref=requestId&&/^[a-f0-9-]{36}$/.test(requestId)?requestId:null;console.warn('[kyra-device]',{action,code,status:response.status,request_id:ref});throw Error((typeof data?.error==='string'?data.error:'Desbloqueio indisponível.')+(ref?' (Ref. '+ref.slice(0,8)+')':''));}
  if(action==='open'||action==='enroll'){
   if(typeof data.key!=='string'||!/^[a-f0-9]{64}$/.test(data.key))throw Error('Chave de dispositivo inválida.');
   const raw=Uint8Array.from(data.key.match(/../g)!,(x:string)=>parseInt(x,16));
-  try{key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);generation++;}finally{raw.fill(0);}
+  try{key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);generation++;}catch{console.warn('[kyra-device]',{action,code:'KEY_IMPORT_FAILED'});throw Error('Não foi possível preparar a sessão segura neste navegador.');}finally{raw.fill(0);}
  }
 }
 export const vaultStorage={

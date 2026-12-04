@@ -28,23 +28,24 @@ export function DeviceLock({children}:{children:ReactNode}){
  useEffect(()=>{const restore=()=>{if(lockedRef.current&&!document.hidden)window.location.reload();};document.addEventListener('visibilitychange',restore);window.addEventListener('pageshow',restore);return()=>{document.removeEventListener('visibilitychange',restore);window.removeEventListener('pageshow',restore);};},[]);
  const submit=useCallback(async(p:string,c:string)=>{
   if(busyRef.current||!pinValid(p))return;if(mode==='enroll'&&p!==c){setError('Os PINs não coincidem.');setConfirm('');return;}busyRef.current=true;setBusy(true);setError('');const serial=++attempt.current;
+  let stage='account_session';
   try{
    if(mode==='enroll'){
     const {data}=await supabase.auth.getSession();if(!data.session)throw Error('Entre novamente com sua conta.');let saved=identity;
     if(!identity.mask){if(!validCpf(cpf))throw Error('Informe um CPF válido.');const response=await fetch('/api/identity',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action:'register',cpf})});const v=await response.json();if(!response.ok)throw Error(v.error||'Não foi possível cadastrar CPF.');saved={mask:v.mask,name:v.name||''};}
-    await deviceAction('enroll',p,data.session.access_token);await sealSession('',JSON.stringify(data.session));saveIdentity(saved.mask,saved.name);setIdentity(saved);setCpf('');
+    stage='device_enroll';await deviceAction('enroll',p,data.session.access_token);stage='session_seal';await sealSession('',JSON.stringify(data.session));saveIdentity(saved.mask,saved.name);setIdentity(saved);setCpf('');
    }else{
-    await deviceAction('open',p);const saved=await vaultStorage.getItem(tabKey);if(!saved)throw Error('Sessão ausente. Use a recuperação.');const session=JSON.parse(saved);
+    stage='device_open';await deviceAction('open',p);stage='vault_decrypt';const saved=await vaultStorage.getItem(tabKey);if(!saved)throw Error('Sessão ausente. Use a recuperação.');const session=JSON.parse(saved);
     if(!session.access_token||!session.refresh_token)throw Error('Sessão inválida. Use a recuperação.');
-    const {data,error}=await supabase.auth.setSession({access_token:session.access_token,refresh_token:session.refresh_token});if(error||!data.session)throw Error('Sessão expirada. Entre novamente para recuperar o dispositivo.');
-    await sealSession('',JSON.stringify(data.session));
+    stage='session_restore';const {data,error}=await supabase.auth.setSession({access_token:session.access_token,refresh_token:session.refresh_token});if(error||!data.session)throw Error('Sessão expirada. Entre novamente para recuperar o dispositivo.');
+    stage='session_seal';await sealSession('',JSON.stringify(data.session));
     if(!rememberedIdentity().mask){try{const response=await fetch('/api/identity',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action:'status'})});const v=await response.json();if(response.ok&&v.mask)saveIdentity(v.mask,v.name||'');}catch{/* Existing PIN remains usable; CPF can be registered in Settings. */}}
    }
    if(document.hidden||serial!==attempt.current){clearMemory();setMode('locked');return;}
-   delete document.documentElement.dataset.kyraLocked;lockedRef.current=false;setPin('');setConfirm('');setMode('open');await supabase.auth.startAutoRefresh();
-  }catch(e){if(mode==='locked'||isVaultOpen())clearMemory();setError(e instanceof Error?e.message:'Não foi possível desbloquear.');setPin('');setConfirm('');if(hasVault())setMode('locked');
+   delete document.documentElement.dataset.kyraLocked;lockedRef.current=false;setPin('');setConfirm('');setMode('open');await supabase.auth.startAutoRefresh();if(path==='/auth')router.replace('/');
+  }catch(e){console.warn('[kyra-device]',{action:mode==='enroll'?'enroll':'open',stage});if(mode==='locked'||isVaultOpen())clearMemory();setError(e instanceof Error?e.message:'Não foi possível desbloquear.');setPin('');setConfirm('');if(hasVault())setMode('locked');
   }finally{busyRef.current=false;setBusy(false);}
- },[mode,cpf,identity]);
+ },[mode,cpf,identity,path,router]);
  function nextDigit(value:string){if(busyRef.current)return;setError('');if(mode==='enroll'&&pin.length===6){const v=(confirm+value).slice(0,6);setConfirm(v);if(v.length===6)void submit(pin,v);}else{const v=(pin+value).slice(0,6);setPin(v);if(mode==='locked'&&v.length===6)void submit(v,'');}}
  function erase(){if(busyRef.current)return;if(confirm)setConfirm(v=>v.slice(0,-1));else setPin(v=>v.slice(0,-1));}
  async function switchAccount(recovery=false){if(busyRef.current)return;busyRef.current=true;setBusy(true);try{if(isVaultOpen()){const {data}=await supabase.auth.getSession();if(data.session)await deviceAction('forget',undefined,data.session.access_token).catch(()=>{});}await deviceAction('detach');}catch{/* local removal remains explicit */}finally{discardVault();window.location.replace('/auth'+(recovery?'?recovery=1':''));}}
