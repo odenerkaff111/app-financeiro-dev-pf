@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     const claimed = await admin.rpc('pf_claim_push_reminders_v1');
     if (claimed.error) throw claimed.error;
     const jobs = (claimed.data ?? []) as Delivery[];
-    const target = new URL(applicationUrl()).pathname;
+    const target = new URL('/registros/revisao',applicationUrl()).pathname;
     const outcomes = await Promise.all(jobs.map(async (job) => {
       let status: 'sent' | 'failed' | 'unknown' | 'skipped' = 'sent';
       let errorCode: string | null = null;
@@ -40,8 +40,8 @@ export async function POST(request: Request) {
           else {
             try {
               const sent = await sendWebPush(subscription.data, {
-                title: 'Minhas Financas',
-                body: `Hora de conferir seu controle financeiro (${job.slot}). Registre o que aconteceu e confirme na ferramenta.`,
+                title: 'Kyra',
+                body: `Hora de revisar suas movimentações (${job.slot}). Confira o extrato e registre o dinheiro em espécie.`,
                 url: target,
                 tag: `finance-reminder-${job.day}-${job.slot}`,
                 badge: 1,

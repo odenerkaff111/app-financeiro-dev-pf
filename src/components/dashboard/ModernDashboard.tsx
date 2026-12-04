@@ -10,6 +10,8 @@ import { rows, errorText, today, dateLabel } from '@/lib/control/client';
 import { currency, str, type Row } from '@/lib/family-finance';
 import { monthLabel, shiftMonth, statementItems, type CardBillItem, type CardBill } from '@/lib/card-statements';
 import { buildModernDashboard, annualDashboard, type DashboardData } from '@/lib/dashboard/modern-model';
+import { ProjectionPanel } from '@/components/dashboard/ProjectionPanel';
+import type { ProjectionMode } from '@/lib/family-finance';
 import { billPaymentState, billStateLabel, type InvoiceCard, type CurrentInvoiceCard, cardInvoiceSummary, type InvoiceAccount } from '@/lib/dashboard/card-invoices';
 import { FinancialAwareness, HealthDetails } from './FinancialAwareness';
 import { BankBillObservation, CardBillsPanel } from '@/components/finance/CardBillsPanel';
@@ -82,6 +84,7 @@ function DashboardContent() {
   const { household } = useHousehold();
   const [snapshot,setSnapshot] = useState<Loaded|null>(null);
   const [month,setMonth] = useState(() => today().slice(0,7));
+  const [projectionMode,setProjectionMode] = useState<ProjectionMode>('full');
   const [asOf,setAsOf] = useState(today);
   const [year,setYear] = useState(() => Number(today().slice(0,4)));
   const [hidden,setHidden] = useState(false);
@@ -100,14 +103,14 @@ function DashboardContent() {
       const session = await getSessionOnce();
       const user = session.data.session?.user;
       const profile = user ? supabase.from('pf_profiles').select('name').eq('id',user.id).maybeSingle() : Promise.resolve({data:null});
-      const tables = ['pf_accounts','pf_transactions','pf_card_statement_dashboard','pf_categories','pf_debt_progress','pf_personal_loan_positions','pf_budgets','pf_recurring_templates','pf_investment_positions','pf_cost_of_living_monthly','pf_dashboard_transfers_v1'] as const;
+      const tables = ['pf_accounts','pf_transactions','pf_card_statement_dashboard','pf_categories','pf_debt_progress','pf_personal_loan_positions','pf_budgets','pf_recurring_templates','pf_investment_positions','pf_cost_of_living_monthly','pf_dashboard_transfers_v1','pf_projection_deferrals'] as const;
       const [values,pref,person] = await Promise.all([
         Promise.all(tables.map(table => rows<Row>(table,household.id,'*',table==='pf_cost_of_living_monthly' ? 'reference_month' : 'id'))),
         supabase.from('pf_family_preferences').select('minimum_reserve').eq('household_id',household.id).maybeSingle(),profile,
       ]);
       if(pref.error && !['42P01','PGRST205'].includes(pref.error.code))throw pref.error;
       if(request!==sequence.current)return;
-      const data: DashboardData = {accounts:values[0],transactions:values[1],statements:values[2],categories:values[3],debts:values[4],loans:values[5],budgets:values[6],recurring:values[7],investmentPositions:values[8],essentialMonths:values[9],scopeTransfers:values[10],preferences:pref.data ? [pref.data] : []};
+      const data: DashboardData = {accounts:values[0],transactions:values[1],statements:values[2],categories:values[3],debts:values[4],loans:values[5],budgets:values[6],recurring:values[7],investmentPositions:values[8],essentialMonths:values[9],scopeTransfers:values[10],projectionDeferrals:values[11],preferences:pref.data ? [pref.data] : []};
       const rawName = str(person.data?.name) || str(user?.user_metadata?.name) || str(user?.user_metadata?.full_name) || str(user?.user_metadata?.display_name);
       setSnapshot({data,name:rawName.trim()});
       setError('');
@@ -152,7 +155,9 @@ function DashboardContent() {
   const debtRows=dashboard?.debts.rows.filter(d=>!d.paidOff) ?? [];
   const visibleDebts=showAllDebts ? debtRows : debtRows.slice(0,3);
   const yearOptions=snapshot ? [...new Set([Number(today().slice(0,4)),Number(today().slice(0,4))+1,...snapshot.data.transactions.map(t=>Number(str(t.occurred_on).slice(0,4))).filter(y=>y>=2000 && y<=Number(today().slice(0,4))+1)])].sort((a,b)=>b-a) : [year];
-  const outRatio=dashboard && dashboard.view.cashIn+dashboard.pendingIn>0 ? (dashboard.view.cashOut+dashboard.pendingOut)/(dashboard.view.cashIn+dashboard.pendingIn)*100 : 0;
+  const displayedResult=dashboard?.scenarioResults[projectionMode]??0;
+  const displayedOut=dashboard?(projectionMode==='planned'?dashboard.projection.plannedOut:projectionMode==='without_debts'?dashboard.projection.withoutDebtsOut:dashboard.pendingOut):0;
+  const outRatio=dashboard && dashboard.view.cashIn+dashboard.pendingIn>0 ? (dashboard.view.cashOut+displayedOut)/(dashboard.view.cashIn+dashboard.pendingIn)*100 : 0;
 
   return <div className={styles.root}>
     <header className={styles.header}><h1>{snapshot?.name ? `Bem-vindo, ${snapshot.name}` : 'Bem-vindo à Kyra'}</h1>
@@ -171,10 +176,11 @@ function DashboardContent() {
           <div className={styles.accounts}>{dashboard.accounts.map(a=><Link href="/contas" key={a.id} className={styles.account} aria-label={`Conta ${a.name}`}><BankMark name={a.institution || a.name} cash={a.type==='cash'}/><div className={styles.accountName}><strong>{a.type==='cash' ? 'Em espécie' : a.institution || a.name.split(' - ')[0]}</strong><small>{a.type==='cash' ? 'Dinheiro físico' : a.scope==='business' ? 'Conta PJ' : a.name.includes(' - ') ? a.name.split(' - ').slice(1).join(' - ') : 'Conta pessoal'}</small></div><span className={styles.accountValue}>{m(a.balance)}</span></Link>)}{dashboard.accounts.length===0 && <p className={styles.empty}>Nenhuma conta ativa.</p>}</div>
         </section>
         <section className={`${styles.panel} ${styles.health}`} aria-label="Resultado do mês"><div className={styles.healthHead}><h2>Seu mês</h2><small>{monthLabel(month)}</small></div>
-          <p className={`${styles.result} ${dashboard.result>=0 ? styles.green : styles.red}`} data-testid="month-result">{m(dashboard.result)}</p><p className={styles.resultCaption}>{dashboard.past ? 'Resultado das entradas e saídas realizadas' : `${dashboard.result>=0 ? 'Sobra prevista' : 'Falta prevista'} até o fim de ${monthLabel(month).split(' de ')[0]}`}</p>
-          <div className={styles.runway}><div className={styles.runwayTrack}><div className={styles.runwayFill} style={{width:Math.min(100,outRatio)+'%',background:dashboard.result<0 ? '#d97f6d' : '#6558e8'}}/></div><div className={styles.runwayLabels}><span>Saídas realizadas e previstas</span><span>{dashboard.view.cashIn+dashboard.pendingIn>0 ? pct(outRatio)+' das entradas' : 'Sem entradas cadastradas'}</span></div></div>
-          <div className={styles.flowGrid}><div className={styles.flowItem}><span><ArrowDownLeft size={13} className={styles.green}/>Entrou</span><strong>{m(dashboard.view.cashIn)}</strong></div><div className={styles.flowItem}><span><ArrowDownLeft size={13} className={styles.green}/>Vai entrar</span><strong>{m(dashboard.pendingIn)}</strong></div><div className={styles.flowItem}><span><ArrowUpRight size={13} className={styles.red}/>Saiu</span><strong>{m(dashboard.view.cashOut)}</strong></div><div className={styles.flowItem}><span><ArrowUpRight size={13} className={styles.red}/>Vai sair</span><strong>{m(dashboard.pendingOut)}</strong></div></div>
-          {!dashboard.past && dashboard.priorOverdue>0 && <p className={styles.healthFoot}>Pendências anteriores ao mês · {m(dashboard.priorOverdue)}</p>}
+          <p className={`${styles.result} ${displayedResult>=0 ? styles.green : styles.red}`} data-testid="month-result">{m(displayedResult)}</p><p className={styles.resultCaption}>{dashboard.past ? 'Resultado das entradas e saídas realizadas' : `${displayedResult>=0 ? 'Sobra prevista' : 'Falta prevista'} até o fim de ${monthLabel(month).split(' de ')[0]}`}</p>
+          <div className={styles.runway}><div className={styles.runwayTrack}><div className={styles.runwayFill} style={{width:Math.min(100,outRatio)+'%',background:displayedResult<0 ? '#d97f6d' : '#6558e8'}}/></div><div className={styles.runwayLabels}><span>Saídas realizadas e previstas</span><span>{dashboard.view.cashIn+dashboard.pendingIn>0 ? pct(outRatio)+' das entradas' : 'Sem entradas cadastradas'}</span></div></div>
+          <div className={styles.flowGrid}><div className={styles.flowItem}><span><ArrowDownLeft size={13} className={styles.green}/>Entrou</span><strong>{m(dashboard.view.cashIn)}</strong></div><div className={styles.flowItem}><span><ArrowDownLeft size={13} className={styles.green}/>Vai entrar</span><strong>{m(dashboard.pendingIn)}</strong></div><div className={styles.flowItem}><span><ArrowUpRight size={13} className={styles.red}/>Saiu</span><strong>{m(dashboard.view.cashOut)}</strong></div><div className={styles.flowItem}><span><ArrowUpRight size={13} className={styles.red}/>Vai sair</span><strong>{m(displayedOut)}</strong></div></div>
+          
+          {!dashboard.past && <ProjectionPanel projection={dashboard.projection} results={dashboard.scenarioResults} mode={projectionMode} onMode={setProjectionMode} month={month} household={household.id} deferrals={snapshot.data.projectionDeferrals??[]} money={m} onSaved={()=>void load()} />}
         </section>
       </div>
 

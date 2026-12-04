@@ -18,8 +18,7 @@ import {
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { FinanceModeSwitch } from './FinanceModeSwitch';
-import { deviceAction, discardVault } from '@/lib/security/device-vault';
-import { supabase } from '@/lib/supabase';
+import { clearMemory } from '@/lib/security/device-vault';
 
 type NavigationItem = {
   href: string;
@@ -147,24 +146,12 @@ export function AppDock() {
     return pathname === item.href || pathname.startsWith(`${item.href}/`);
   }
 
-  async function handleLogout() {
+  function handleLogout() {
     if (loggingOut) return;
-
     setLoggingOut(true);
-
-    try {
-      const { data } = await supabase.auth.getSession();
-      if (data.session)
-        await deviceAction(
-          'forget',
-          undefined,
-          data.session.access_token,
-        ).catch(() => undefined);
-      await supabase.auth.signOut({ scope: 'local' });
-    } finally {
-      discardVault();
-      window.location.replace('/auth');
-    }
+    document.documentElement.dataset.kyraLocked = 'true';
+    clearMemory();
+    window.location.replace('/');
   }
 
   function navItem(item: NavigationItem) {
@@ -212,8 +199,8 @@ export function AppDock() {
           </Link>
           <button
             type="button"
-            aria-label="Sair da conta"
-            title="Sair"
+            aria-label="Bloquear aplicativo"
+            title="Bloquear"
             onClick={handleLogout}
             disabled={loggingOut}
           >

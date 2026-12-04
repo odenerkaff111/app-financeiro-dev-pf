@@ -13,6 +13,7 @@ export default function RegistrosLayout({
 
   const tabs = [
     { href: "/registros", label: "Movimentações" },
+    { href: "/registros/revisao", label: "Revisão diária" },
     { href: "/registros/obrigacoes", label: "Próximas obrigações" },
     { href: "/registros/extrato", label: "Extrato" },
     { href: "/registros/recorrentes", label: "Recorrentes" },

@@ -130,18 +130,22 @@ export function buildModernDashboard(input: DashboardData, month: string, today=
   const bankCash=accounts.filter(a=>a.type!=='cash').reduce((n,a)=>n+a.balance,0);
   const physicalCash=accounts.filter(a=>a.type==='cash').reduce((n,a)=>n+a.balance,0);
   const ownCards=view.accounts.filter(a=>a.active && a.type==='credit_card' && !a.thirdParty);
-  const monthItems=view.items.filter(i=>i.due && i.due>=view.start && i.due<=view.end);
-  const planning=monthItems.filter(i=>i.kind==='planning').reduce((s,i)=>s+i.amount,0);
+  const projection=view.monthlyProjection;
+  const monthItems=projection.items;
+  const planning=projection.budget+projection.variable;
   const past=month<today.slice(0,7);
   const creditAvailable=view.accounts.filter(a=>a.active && !a.thirdParty && (a.type==='credit_card' || a.type==='checking')).reduce((sum,a)=>sum+(a.credit ?? 0),0);
-  const pendingOut=view.required+planning;
-  const result=past ? view.cashIn-view.cashOut : (month===today.slice(0,7) ? view.cash : 0)+view.receivable-pendingOut;
-  const priorOverdue=view.items.filter(i=>i.direction==='out' && i.due && i.due<view.start && i.due<today).reduce((sum,i)=>sum+i.amount,0);
+  const pendingOut=projection.fullOut;
+  const pendingIn=projection.incoming.reduce((sum,i)=>sum+i.amount,0);
+  const baseCash=month===today.slice(0,7)?view.cash:0;
+  const result=past?view.cashIn-view.cashOut:baseCash+pendingIn-pendingOut;
+  const priorOverdue=projection.carry+projection.excludedOverdue;
+  const scenarioResults={full:result,planned:past?result:baseCash+pendingIn-projection.plannedOut,without_debts:past?result:baseCash+pendingIn-projection.withoutDebtsOut};
   const missingDebtSchedule=data.debts.some(d=>d.status!=='cancelled' && moneyCents(d.projected_balance ?? d.current_balance)>0
     && !data.transactions.some(t=>t.debt_id===d.id && pending(t)));
   return {view,accounts,ownCards,bankCash,physicalCash,creditAvailable,priorOverdue,totalMoney:view.cash+creditAvailable,investments,debts,bills,loans,awareness,
     lent:loans.reduce((s,l)=>s+moneyCents(l.remaining_amount),0),cost,spending:spendingDistribution(data,month),
-    pendingIn:view.receivable,pendingOut,planning,result,past,partial:view.undated>0 || missingDebtSchedule,
+    pendingIn,pendingOut,planning,result,past,projection,scenarioResults,partial:view.undated>0 || missingDebtSchedule,
     next:monthItems.filter(i=>i.kind!=='planning').sort((a,b)=>(a.due||'').localeCompare(b.due||'')),
     missingDebtSchedule,realized };
 }
@@ -152,7 +156,7 @@ export function annualDashboard(input: DashboardData,year:number,today=brazilDay
     const month=`${year}-${String(i+1).padStart(2,'0')}`;
     const view={...buildFamilyOverview(data,month,today),...realizedDashboard(data,month)};
     return { month:new Intl.DateTimeFormat('pt-BR',{month:'short',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z')).replace('.',''),
-      incoming:(view.cashIn+view.receivable)/100,outgoing:(view.cashOut+view.required)/100,
-      received:view.cashIn,paid:view.cashOut,expectedIn:view.receivable,expectedOut:view.required,estimatedOut:view.estimatedOut };
+      incoming:(view.cashIn+view.receivable)/100,outgoing:(view.cashOut+(month<today.slice(0,7)?view.required:view.monthlyProjection.fullOut))/100,
+      received:view.cashIn,paid:view.cashOut,expectedIn:view.receivable,expectedOut:month<today.slice(0,7)?view.required:view.monthlyProjection.fullOut,estimatedOut:view.estimatedOut };
   });
 }

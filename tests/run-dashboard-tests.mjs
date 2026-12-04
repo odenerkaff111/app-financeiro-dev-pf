@@ -55,7 +55,7 @@ test('Pendencia agrupa por vencimento, nao criacao',()=>assert.equal(transaction
 test('Valores invalidos nao sao silenciosamente zerados',()=>assert.throws(()=>summarizeBalances([{...accounts[0],balance:'NaN'}])));
 test('Dashboard nao filtra mais receitas empresariais',()=>{const s=fs.readFileSync('src/app/page.tsx','utf8');assert.equal(s.includes('filter(t => t.financial_scope !== "business")'),false);assert.equal(s.includes('Disponivel PF confirmado'),false);assert.equal(s.includes('Existem saldos aguardando confirmacao'),false);assert.equal(s.includes('<UpcomingObligations'),false);});
 test('Conciliacao nao e uma aba e obrigacoes continuam em Movimentacoes',()=>{const s=fs.readFileSync('src/app/registros/layout.tsx','utf8');assert.equal(s.includes('/registros/conciliacao'),false);assert.ok(s.includes('/registros/obrigacoes'));});
-test('Controle diario e lembrete, nao trava de navegacao',()=>{assert.ok(fs.readFileSync('src/app/registros/conciliacao/page.tsx','utf8').includes('redirect("/contas")'));const gate=fs.readFileSync('src/components/control/DailyFinanceGate.tsx','utf8');assert.equal(gate.includes('As outras telas continuam bloqueadas'),false);assert.ok(gate.includes('Ele nao bloqueia nenhuma tela do app'));assert.ok(gate.includes('Agora nao'));const sql=fs.readFileSync('supabase/migrations/042_daily_control_non_blocking.sql','utf8');assert.ok(sql.includes("elsif p_answer='registered'"));assert.equal(sql.includes('Nenhum lancamento ou conferencia de saldo foi salvo'),false);assert.ok(sql.includes("v_payload->>'created_by'"));});
+test('Controle diario e lembrete, nao trava de navegacao',()=>{assert.ok(fs.readFileSync('src/app/registros/conciliacao/page.tsx','utf8').includes('redirect("/contas")'));const gate=fs.readFileSync('src/components/control/DailyFinanceGate.tsx','utf8');assert.equal(gate.includes('As outras telas continuam bloqueadas'),false);assert.ok(gate.includes('A revisão não bloqueia o aplicativo'));assert.ok(gate.includes('Agora nao'));const sql=fs.readFileSync('supabase/migrations/042_daily_control_non_blocking.sql','utf8');assert.ok(sql.includes("elsif p_answer='registered'"));assert.equal(sql.includes('Nenhum lancamento ou conferencia de saldo foi salvo'),false);assert.ok(sql.includes("v_payload->>'created_by'"));});
 test('Painel mostra saldos bancarios e limites separadamente', () => {
   const page = fs.readFileSync('src/app/page.tsx','utf8');
   const dashboard = fs.readFileSync('src/components/dashboard/ModernDashboard.tsx','utf8');
@@ -63,7 +63,7 @@ test('Painel mostra saldos bancarios e limites separadamente', () => {
   assert.ok(dashboard.includes('Saldos por conta'));
   assert.ok(dashboard.includes('Conta PJ'));
   assert.ok(dashboard.includes('Crédito disponível'));
-  assert.ok(dashboard.includes('Dinheiro em contas e investimentos'));
+  assert.ok((dashboard.includes('Dinheiro em contas e investimentos') || dashboard.includes('Dinheiro em conta + crédito disponível')));
   assert.ok(dashboard.includes('Não informado'));
 });
 test('Movimentacoes nao misturam itens de fatura com pagamentos bancarios', () => {

@@ -98,6 +98,7 @@ export async function loadFamilyData(
     "pf_personal_loan_positions",
     "pf_budgets",
     "pf_recurring_templates",
+    "pf_projection_deferrals",
   ] as const;
   const results = await Promise.all(
     tables.map((t) => familyRows(db, t, household)),
@@ -118,6 +119,7 @@ export async function loadFamilyData(
     loans: results[5],
     budgets: results[6],
     recurring: results[7],
+    projectionDeferrals: results[8],
     preferences: pref.data ? [pref.data] : [],
   };
 }

@@ -1,0 +1,12 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {supabase} from '@/lib/supabase';
+import {validCpf,cpfDigits} from '@/lib/security/cpf';
+import {saveIdentity,rememberedIdentity} from '@/lib/security/device-vault';
+export default function AccessPage(){
+ const [cpf,setCpf]=useState(''),[mask,setMask]=useState(''),[busy,setBusy]=useState(true),[error,setError]=useState('');
+ async function request(action:'status'|'register',value?:string){const {data}=await supabase.auth.getSession();if(!data.session)throw Error('Entre novamente.');const r=await fetch('/api/identity',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({action,cpf:value})});const v=await r.json();if(!r.ok)throw Error(v.error||'Não foi possível consultar seu CPF.');return v as {mask:string|null;name:string};}
+ useEffect(()=>{let live=true;void request('status').then(v=>{if(live){setMask(v.mask||'');if(v.mask)saveIdentity(v.mask,v.name||rememberedIdentity().name);}}).catch(e=>{if(live)setError(e.message);}).finally(()=>{if(live)setBusy(false);});return()=>{live=false;};},[]);
+ async function register(){if(!validCpf(cpf)||busy)return;setBusy(true);setError('');try{const v=await request('register',cpfDigits(cpf));if(!v.mask)throw Error('CPF não confirmado.');setMask(v.mask);saveIdentity(v.mask,v.name);setCpf('');}catch(e){setError(e instanceof Error?e.message:'Erro no cadastro.');}finally{setBusy(false);}}
+ return <section className="mx-auto max-w-lg space-y-4 rounded-2xl border bg-white p-5"><h1 className="text-xl font-semibold">Acesso à Kyra</h1><p className="text-sm text-slate-600">O CPF identifica sua conta. O PIN de seis dígitos desbloqueia o dispositivo já cadastrado; em outro dispositivo, use a senha da conta. Cadastre o CPF sem recriar o PIN existente.</p>{mask?<p className="rounded-xl bg-slate-50 p-3">CPF vinculado: <strong>{mask}</strong></p>:<><label className="block text-sm">CPF<input className="mt-2 w-full rounded-xl border p-3" inputMode="numeric" autoComplete="off" value={cpf} onChange={e=>setCpf(cpfDigits(e.target.value).slice(0,11))}/></label><button className="rounded-xl bg-slate-900 px-4 py-3 text-white disabled:opacity-50" disabled={busy||!validCpf(cpf)} onClick={()=>void register()}>Cadastrar CPF</button></>}{error&&<p role="alert" className="text-sm text-red-700">{error}</p>}{busy&&<p role="status">Consultando…</p>}</section>;
+}

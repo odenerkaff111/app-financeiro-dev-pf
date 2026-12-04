@@ -9,6 +9,7 @@ export type FamilyData = {
   loans: Row[];
   budgets: Row[];
   preferences: Row[];
+  projectionDeferrals?: Row[];
   recurring?: Row[];
   scopeTransfers?: Row[];
 };
@@ -83,6 +84,7 @@ export type FamilyOverview = {
     incomeShare: number | null;
   }[];
   items: FamilyItem[];
+  monthlyProjection: MonthlyProjection;
   forecast: Forecast;
   conservativeForecast: Forecast;
   debts: {
@@ -257,6 +259,107 @@ export function calculateForecast(
   };
 }
 
+// KYRA V10: projeção mensal compartilhada
+
+export type ProjectionMode = 'full' | 'planned' | 'without_debts';
+export type ProjectionItem = FamilyItem & { bucket: 'current' | 'carry' | 'variable' | 'budget'; ordinaryDebt: boolean; deferrable: boolean };
+export type MonthlyProjection = { items: ProjectionItem[]; incoming: FamilyItem[]; fullOut: number; plannedOut: number; withoutDebtsOut: number; carry: number; excludedOverdue: number; variable: number; budget: number; ordinaryDebt: number; deferred: number; missingVariableHistory: string[] };
+const sum = (items: {amount:number}[]) => items.reduce((n,i)=>n+i.amount,0);
+const norm = (s: unknown) => str(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const variableCategories = new Set(['alimentacao','gasolina','restaurantes e delivery','cuidados pessoais','itens do lar','diversao','roupa','saude','manutencao do carro','outros']);
+const fixedEssentials = new Set(['agua','aluguel','luz','energia','internet','moradia','escola','educacao','plano de saude']);
+const active = (t: Record<string,unknown>) => t.status !== 'cancelled' && !flag(meta(t).settlement_completed);
+const previous = (month:string) => { const [y,m]=month.split('-').map(Number); return new Date(Date.UTC(y,m-2,1,12)).toISOString().slice(0,7); };
+export function buildMonthlyProjection(data:FamilyData, items:FamilyItem[], month:string, today:string):MonthlyProjection {
+  const {start,end}=monthRange(month), current=month===today.slice(0,7), past=end<today;
+  const tx = new Map(data.transactions.map(t=>[str(t.id),t]));
+  const cats = new Map(data.categories.map(c=>[str(c.id),c]));
+  const debts = new Map(data.debts.map(d=>[str(d.id),d]));
+  const templates = new Map((data.recurring??[]).map(t=>[str(t.id),t]));
+  const selected = items.filter(i=>i.due && i.due>=start && i.due<=end);
+  const result:ProjectionItem[]=[];
+  let excludedOverdue=0;
+  const deferred = new Set((data.projectionDeferrals??[]).filter(d=>str(d.reference_month).slice(0,7)===month).map(d=>str(d.item_key)));
+  function policy(i:FamilyItem){
+    const virtual=i.id.startsWith('projection:')?templates.get(i.id.split(':')[1]):undefined;
+    const t=tx.get(i.id)??virtual??{};
+    const c=cats.get(str(t.category_id)); const d=debts.get(str(t.debt_id));
+    const label=norm([i.name,t.description,c?.name,d?.creditor,d?.description].map(str).join(' '));
+    const vehicle=flag(meta(t).projection_essential)||d?.debt_kind==='vehicle_financing'||(/financiamento|parcela/.test(label)&&/carro|veiculo|automovel/.test(label));
+    const debt=!!t.debt_id||t.type==='debt_payment'||c?.group_type==='debt'||c?.kind==='debt'||/\b(divida|emprestimo|juros e multas)\b/.test(label);
+    const essential=i.kind==='statement'||vehicle||(!debt&&(flag(t.is_essential)||flag(c?.is_essential)||fixedEssentials.has(norm(c?.name))||c?.group_type==='essential'&&!variableCategories.has(norm(c?.name))));
+    return {essential,ordinaryDebt:debt&&!essential&&i.kind!=='statement'};
+  }
+  for(const i of items){
+    if(i.direction!=='out'||i.amount<=0||!i.due||i.kind==='planning'||past)continue;
+    const p=policy(i);
+    if(i.due>=start&&i.due<=end)result.push({...i,bucket:'current',ordinaryDebt:p.ordinaryDebt,deferrable:true});
+    else if(current&&i.due<start&&i.due<today){
+      if(p.essential)result.push({...i,bucket:'carry',ordinaryDebt:false,deferrable:true});
+      else excludedOverdue+=i.amount;
+    }
+  }
+  // A registered installment schedule represents a monthly commitment even if the
+  // ledger only materialized its old unpaid cycle. Never resurrect a single loan.
+  if(!past)for(const d of data.debts){
+    const id=str(d.id), anchor=str(d.due_date), total=Number(d.total_installments), paid=Number(d.paid_installments??0),
+      outstanding=Math.max(0,moneyCents(d.projected_balance??d.current_balance)), installment=moneyCents(d.installment_amount);
+    if(!id||d.status==='cancelled'||d.status==='paid'||!/^20\d\d-\d\d-\d\d$/.test(anchor)||anchor.slice(0,7)>month||!Number.isInteger(total)||total<=1||paid>=total||outstanding<=0||installment<=0)continue;
+    const [y,m]=month.split('-').map(Number),[cy,cm]=today.slice(0,7).split('-').map(Number);
+    const ahead=Math.max(0,(y-cy)*12+m-cm);
+    if(ahead>=total-paid||outstanding<=ahead*installment)continue;
+    const monthRows=data.transactions.filter(t=>active(t)&&t.debt_id===id&&['expense','debt_payment'].includes(str(t.type))&&(str(t.due_date)||paidDay(t)).slice(0,7)===month);
+    const committed=monthRows.reduce((n,t)=>n+Math.max(0,moneyCents(t.amount)),0);
+    const amount=Math.min(Math.max(0,installment-committed),Math.max(0,outstanding-ahead*installment));
+    if(amount<=0)continue;
+    const due=month+'-'+String(Math.min(Number(anchor.slice(8)),Number(end.slice(8)))).padStart(2,'0');
+    const vehicle=d.debt_kind==='vehicle_financing'||/financiamento.*(carro|veiculo|automovel)/.test(norm(str(d.description)));
+    result.push({id:`projection-debt:${id}:${month}`,name:`Parcela estimada · ${str(d.creditor)}`,amount,due,direction:'out',kind:'transaction',accountId:null,expected:false,prompt:`Quero conferir a parcela de ${str(d.creditor)} em ${month}.`,bucket:'current',ordinaryDebt:!vehicle,deferrable:true});
+  }
+  // Only recorded, settled historic expenses establish a baseline. Card items are
+  // measured by their bill due month and only when their statement is fully paid.
+  // Current commitments (including already itemized card purchases) reduce the estimate.
+  const prior=previous(month), hist=new Map<string,number>(), used=new Map<string,number>();
+  const bills=new Map(data.statements.map(b=>[str(b.id),b]));
+  const confirmed=new Set(data.transactions.filter(t=>active(t)&&t.card_statement_id&&!flag(t.card_forecast)&&t.recurrence_key).map(t=>`${t.recurrence_key}:${meta(t).recurrence_charge_month??str(t.occurred_on).slice(0,7)}`));
+  for(const t of data.transactions){
+    if(!active(t)||t.type!=='expense'||t.debt_id)continue;
+    const id=str(t.category_id),c=cats.get(id), b=bills.get(str(t.card_statement_id));
+    if(!c||(c.kind&&c.kind!=='expense'))continue;
+    if(flag(t.card_forecast)&&t.recurrence_key&&confirmed.has(`${t.recurrence_key}:${meta(t).recurrence_charge_month??meta(t).generated_for??str(t.occurred_on).slice(0,7)}`))continue;
+    const date=b?str(b.due_date):t.status==='paid'?paidDay(t):str(t.due_date)||str(t.occurred_on);
+    const amount=Math.max(moneyCents(t.amount),0);
+    const settled=b?moneyCents(b.remaining_amount)===0&&moneyCents(b.total_amount)>0:t.status==='paid'&&!flag(t.card_forecast);
+    // Historic one-off installments and fixed subscriptions are not variable demand.
+    const variable=variableCategories.has(norm(c.name))&&!t.recurrence_key&&!(Number(t.installment_total)>1)&&!flag(meta(t).estimated);
+    if(date.slice(0,7)===prior&&settled&&variable)hist.set(id,(hist.get(id)??0)+amount);
+    if(date.slice(0,7)===month&&(t.status==='paid'||t.status==='planned'||t.status==='overdue'))used.set(id,(used.get(id)??0)+amount);
+  }
+  // Include generated recurrence commitments not yet materialized in the database.
+  for(const i of result){const template=i.id.startsWith('projection:')?templates.get(i.id.split(':')[1]):null;if(template&&i.bucket==='current'){const id=str(template.category_id);used.set(id,(used.get(id)??0)+i.amount);}}
+  const budgetByCat=new Map<string,number>();
+  for(const b of data.budgets){if(str(b.month).slice(0,7)===month&&b.category_id){const id=str(b.category_id);budgetByCat.set(id,(budgetByCat.get(id)??0)+Math.max(0,moneyCents(b.amount)));}}
+  const missingVariableHistory:string[]=[];
+  const addPlan=(id:string,name:string,amount:number,bucket:'variable'|'budget')=>{if(amount<=0)return;result.push({id,name,amount,due:current?today:start,direction:'out',kind:'planning',accountId:null,expected:false,prompt:'Quero conferir a previsão de '+name,bucket,ordinaryDebt:false,deferrable:false});};
+  if(!past){
+    for(const [id,c] of cats){
+      const baseline=hist.get(id)??0, budget=budgetByCat.get(id)??0, consumed=used.get(id)??0;
+      if(variableCategories.has(norm(c.name))&&baseline===0&&budget===0&&['alimentacao','gasolina'].includes(norm(c.name)))missingVariableHistory.push(str(c.name));
+      // Explicit budget wins when larger, but never adds twice to the historical estimate.
+      const budgetRemaining=Math.max(0,budget-consumed), estimateRemaining=Math.max(0,baseline-consumed);
+      addPlan(`projection-budget:${id}:${month}`,`Orçamento restante · ${str(c.name)}`,budgetRemaining,'budget');
+      addPlan(`projection-variable:${id}:${month}`,`Estimativa · ${str(c.name)}`,Math.max(0,estimateRemaining-budgetRemaining),'variable');
+    }
+    // Preserve uncategorized budgets calculated by the existing ledger engine.
+    for(const i of selected.filter(i=>i.kind==='planning')){const b=data.budgets.find(b=>'budget:'+str(b.id)===i.id);if(!b?.category_id)result.push({...i,bucket:'budget',ordinaryDebt:false,deferrable:false});}
+  }
+  const incoming=selected.filter(i=>i.direction==='in');
+  return {items:result.sort((a,b)=>(a.due??'').localeCompare(b.due??'')||a.id.localeCompare(b.id)),incoming,
+    fullOut:sum(result),plannedOut:sum(result.filter(i=>!i.deferrable||!deferred.has(i.id))),withoutDebtsOut:sum(result.filter(i=>!i.ordinaryDebt)),
+    carry:sum(result.filter(i=>i.bucket==='carry')),excludedOverdue,variable:sum(result.filter(i=>i.bucket==='variable')),budget:sum(result.filter(i=>i.bucket==='budget')),
+    ordinaryDebt:sum(result.filter(i=>i.ordinaryDebt)),deferred:sum(result.filter(i=>i.deferrable&&deferred.has(i.id))),missingVariableHistory};
+}
+
 export function buildFamilyOverview(
   data: FamilyData,
   month: string,
@@ -310,15 +413,13 @@ export function buildFamilyOverview(
       if (
         !flag(r.is_active) ||
         !flag(r.auto_generate) ||
-        flag(r.is_variable) ||
-        moneyCents(r.amount) <= 0
+        (!flag(r.is_variable) && moneyCents(r.amount) <= 0)
       )
         continue;
       const last = Number(monthRange(cycle).end.slice(8)),
         day = Math.min(Math.max(Number(r.day_of_month) || 1, 1), last),
         charge = `${cycle}-${String(day).padStart(2, "0")}`;
       if (
-        charge < today ||
         charge < str(r.starts_on) ||
         (r.ends_on && charge > str(r.ends_on))
       )
@@ -344,6 +445,13 @@ export function buildFamilyOverview(
         )
       )
         continue;
+      let projectedAmount = r.amount;
+      if (flag(r.is_variable)) {
+        const [cy,cm]=cycle.split('-').map(Number), priorCycle=new Date(Date.UTC(cy,cm-2,1,12)).toISOString().slice(0,7);
+        const prior=data.transactions.filter(t=>t.status!=='cancelled' && (t.recurrence_key===r.id || (t.description===r.description && t.category_id===r.category_id)) && (meta(t).recurrence_charge_month??meta(t).generated_for??str(t.due_date||t.occurred_on).slice(0,7))===priorCycle && !flag(meta(t).settlement_completed));
+        if(prior.length===1) projectedAmount=prior[0].amount;
+        if(moneyCents(projectedAmount)<=0)continue;
+      }
       const card = data.accounts.find((a) => a.id === r.credit_card_account_id);
       let due = charge;
       if (card) {
@@ -363,7 +471,8 @@ export function buildFamilyOverview(
         description: `${str(r.description)} · previsão recorrente`,
         type: r.type,
         status: "planned",
-        amount: r.amount,
+        amount: projectedAmount,
+        is_essential: r.is_essential,
         account_id: card ? null : r.account_id,
         category_id: r.category_id,
         occurred_on: charge,
@@ -373,6 +482,7 @@ export function buildFamilyOverview(
         metadata: {
           generated_for: cycle,
           virtual_projection: true,
+          estimated: flag(r.is_variable),
           credit_card_account_id: card?.id,
         },
       });
@@ -492,14 +602,14 @@ export function buildFamilyOverview(
       )
     )
       continue;
-    if (!["income", "expense", "debt_payment"].includes(type)) continue;
+    if (!["income", "debt_received", "expense", "debt_payment"].includes(type)) continue;
     const due =
       str(t.due_date) ||
       (type === "income" && metadata.expected_receipt === true
         ? ""
         : str(t.occurred_on)) ||
       null;
-    const direction = type === "income" ? "in" : "out";
+    const direction = ["income", "debt_received"].includes(type) ? "in" : "out";
     items.push({
       id: str(t.id),
       name: str(t.description),
@@ -652,7 +762,8 @@ export function buildFamilyOverview(
         updated: str(source.investment_last_valued_at) || a.updated,
       };
     });
-  const selected = items.filter((i) => within(i.due, start, end));
+  const monthlyProjection = buildMonthlyProjection(data, items, month, today);
+  const selected = end < today ? items.filter(i=>within(i.due,start,end)) : [...monthlyProjection.incoming, ...monthlyProjection.items];
   const reserve = Math.max(moneyCents(data.preferences[0]?.minimum_reserve), 0);
   const consumption = [...categorySums.values()].reduce((a, b) => a + b, 0);
   const issues: string[] = [];
@@ -690,7 +801,13 @@ export function buildFamilyOverview(
     issues.push(
       "A projeção usa compromissos cadastrados; despesas essenciais ainda não planejadas podem reduzir a sobra.",
     );
-  const forecast = calculateForecast(cash, items, today, end, true, reserve);
+  const projectionCash = month === today.slice(0, 7) ? cash : 0;
+  const projectionStart = today > start ? today : start;
+  const forecast = calculateForecast(projectionCash, selected, projectionStart, end, true, reserve);
+  if(monthlyProjection.carry)issues.push('Inclui '+currency(monthlyProjection.carry)+' de essenciais/faturas atrasados.');
+  if(monthlyProjection.excludedOverdue)issues.push('Dívidas e despesas antigas não essenciais fora do caixa do mês: '+currency(monthlyProjection.excludedOverdue)+'. Continuam pendentes.');
+  if(monthlyProjection.variable)issues.push('Estimativa variável restante: '+currency(monthlyProjection.variable)+' com base no mês anterior.');
+  if(monthlyProjection.missingVariableHistory.length)issues.push('Sem histórico suficiente para: '+monthlyProjection.missingVariableHistory.join(', ')+'.');
   if (forecast.available && forecast.minimum < 0)
     issues.unshift(
       `O fluxo projeta falta de ${currency(-forecast.minimum)} em ${dateLabel(forecast.minimumOn)}.`,
@@ -733,11 +850,12 @@ export function buildFamilyOverview(
     items: items.sort((a, b) =>
       (a.due ?? "9999").localeCompare(b.due ?? "9999"),
     ),
+    monthlyProjection,
     forecast,
     conservativeForecast: calculateForecast(
-      cash,
-      items,
-      today,
+      projectionCash,
+      selected,
+      projectionStart,
       end,
       false,
       reserve,
@@ -830,9 +948,9 @@ export function assessPurchase(
       reply: "Abra o mês da compra para incluir os compromissos desse período.",
     };
   const result = calculateForecast(
-    view.cash,
-    view.items,
-    view.today,
+    view.month === view.today.slice(0,7) ? view.cash : 0,
+    [...view.monthlyProjection.incoming,...view.monthlyProjection.items],
+    view.today > view.start ? view.today : view.start,
     view.end,
     true,
     view.forecast.reserve,

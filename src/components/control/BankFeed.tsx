@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useHousehold } from "@/contexts/HouseholdContext";
 import { supabase } from "@/lib/supabase";
 
@@ -129,7 +130,7 @@ function FeedPanel({ household, scope, canWrite }: { household: string; scope: S
         <span className="block font-semibold">Extrato bancário</span>
         {feed && <span className="text-sm text-slate-600">{feed.accounts.length} contas e cartões · {feed.pending} para conferir</span>}
       </button>
-      <button type="button" className={button} onClick={() => setVersion(v => v + 1)} disabled={loading}>Recarregar</button>
+      <div className="flex flex-wrap gap-2"><Link href="/registros/revisao" className={button}>Revisão diária</Link><button type="button" className={button} onClick={() => setVersion(v => v + 1)} disabled={loading}>Recarregar</button></div>
     </div>
     {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
     {open && feed && <div className="mt-4">

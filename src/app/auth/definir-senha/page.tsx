@@ -16,6 +16,8 @@ import {
   supabase,
 } from "@/lib/supabase";
 
+import {discardVault,deviceAction} from '@/lib/security/device-vault';
+
 export default function DefinirSenhaPage() {
   const router =
     useRouter();
@@ -172,7 +174,10 @@ export default function DefinirSenhaPage() {
       return;
     }
 
-    router.replace("/");
+    await supabase.auth.signOut({scope:'local'});
+    await deviceAction('detach').catch(()=>{});
+    discardVault();
+    router.replace('/auth');
     router.refresh();
   }
 

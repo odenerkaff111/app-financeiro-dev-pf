@@ -20,6 +20,8 @@ type SettingsTab = {
 };
 
 const tabs: SettingsTab[] = [
+  { href: "/configuracoes/regras-financeiras", label: "Regras financeiras", shortLabel: "Regras", icon: Settings },
+  { href: "/configuracoes/acesso", label: "Acesso e CPF", shortLabel: "Acesso", icon: Settings },
   {
     href: "/configuracoes",
     label: "Geral",
