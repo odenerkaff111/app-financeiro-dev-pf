@@ -14,17 +14,17 @@ function load(relative,mocks={}){
  vm.runInNewContext(code,{exports:output.exports,module:output,require:name=>name in mocks?mocks[name]:require(name),process,Buffer,Response,Request,URL,AbortSignal,fetch:globalThis.fetch,console,setTimeout,clearTimeout},{filename:relative});
  return output.exports;
 }
-const push=load('src/lib/web-push-server.ts',{'server-only':{}});
+const push=load('src/lib/web-push-server.ts',{'server-only':{},'@/lib/security/gateway-policy':load('src/lib/security/gateway-policy.ts')});
 const b64=push.base64UrlEncode;
 const hmac=(key,data)=>crypto.createHmac('sha256',key).update(data).digest();
 const expand=(prk,info,len)=>hmac(prk,Buffer.concat([info,Buffer.from([1])])).subarray(0,len);
 
 const client=crypto.createECDH('prime256v1');client.generateKeys();
 const auth=crypto.randomBytes(16);
-const subscription={endpoint:'https://push.example.test/send/abc',p256dh:b64(client.getPublicKey(undefined,'uncompressed')),auth:b64(auth)};
+const subscription={endpoint:'https://web.push.apple.com/send/abc',p256dh:b64(client.getPublicKey(undefined,'uncompressed')),auth:b64(auth)};
 test('Assinatura valida aceita',()=>assert.doesNotThrow(()=>push.validateSubscriptionInput(subscription)));
 for(const bad of [
- {...subscription,endpoint:'http://push.example.test/send'},
+ {...subscription,endpoint:'http://web.push.apple.com/send'},
  {...subscription,p256dh:'abc'},
  {...subscription,auth:'abc'},
 ])test('Assinatura invalida rejeitada',()=>assert.throws(()=>push.validateSubscriptionInput(bad)));

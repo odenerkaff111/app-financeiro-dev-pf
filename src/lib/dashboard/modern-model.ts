@@ -137,13 +137,13 @@ export function buildModernDashboard(input: DashboardData, month: string, today=
   const creditAvailable=view.accounts.filter(a=>a.active && !a.thirdParty && (a.type==='credit_card' || a.type==='checking')).reduce((sum,a)=>sum+(a.credit ?? 0),0);
   const pendingOut=projection.fullOut;
   const pendingIn=projection.incoming.reduce((sum,i)=>sum+i.amount,0);
-  const baseCash=month===today.slice(0,7)?view.cash:0;
+  const baseCash=view.cashIn-view.cashOut;
   const result=past?view.cashIn-view.cashOut:baseCash+pendingIn-pendingOut;
   const priorOverdue=projection.carry+projection.excludedOverdue;
   const scenarioResults={full:result,planned:past?result:baseCash+pendingIn-projection.plannedOut,without_debts:past?result:baseCash+pendingIn-projection.withoutDebtsOut};
   const missingDebtSchedule=data.debts.some(d=>d.status!=='cancelled' && moneyCents(d.projected_balance ?? d.current_balance)>0
     && !data.transactions.some(t=>t.debt_id===d.id && pending(t)));
-  return {view,accounts,ownCards,bankCash,physicalCash,creditAvailable,priorOverdue,totalMoney:view.cash+creditAvailable,investments,debts,bills,loans,awareness,
+  return {view,accounts,ownCards,bankCash,physicalCash,creditAvailable,priorOverdue,totalMoney:view.cash,investments,debts,bills,loans,awareness,
     lent:loans.reduce((s,l)=>s+moneyCents(l.remaining_amount),0),cost,spending:spendingDistribution(data,month),
     pendingIn,pendingOut,planning,result,past,projection,scenarioResults,partial:view.undated>0 || missingDebtSchedule,
     next:monthItems.filter(i=>i.kind!=='planning').sort((a,b)=>(a.due||'').localeCompare(b.due||'')),

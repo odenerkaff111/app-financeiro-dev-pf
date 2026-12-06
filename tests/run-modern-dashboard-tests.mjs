@@ -20,12 +20,24 @@ const empty=()=>({accounts:[],transactions:[],statements:[],categories:[],debts:
 const base=()=>({...empty(),accounts:[a('bank','checking',21.80),a('cash','cash',0),a('card','credit_card',307.56,{available_credit:.86}),a('third','credit_card',4845.67,{available_credit:5000,card_owner_type:'third_party',card_holder_name:'Vanda'})]});
 const model=d=>buildModernDashboard(d,'2026-11','2026-11-05');
 const bill=(extra={})=>({id:'bill',account_id:'third',card_name:'Vanda',card_owner_type:'third_party',due_date:'2026-11-09',total_amount:100,paid_amount:0,remaining_amount:100,unallocated_amount:0,item_count:1,...extra});
-test('Saldo soma contas e limite próprio disponível e exclui limite de terceiros',()=>{const m=model(base());assert.equal(m.totalMoney,2266);assert.equal(m.view.credit,86);assert.equal(m.ownCards.length,1);});
-test('Dinheiro físico entra no saldo PF e a conta PJ fica separada',()=>{const d=base();d.accounts.push(a('business','checking',5,{account_scope:'business'}));d.accounts[1].balance=20;assert.equal(model(d).totalMoney,4266);});
-test('Investimentos permanecem no seu card e contas arquivadas ficam fora',()=>{const d=base();d.accounts.push(a('invest','investment',110),a('old','checking',999,{is_active:false}));d.investmentPositions=[{id:'invest',name:'Reserva',is_active:true,current_value:110,cost_basis:100,estimated_return:10}];assert.equal(model(d).totalMoney,2266);});
-test('Limite próprio negativo é preservado e reduz o total sem reduzir saldo em conta',()=>{
+test('Saldo é apenas dinheiro; crédito próprio e de terceiros ficam separados',()=>{const m=model(base());assert.equal(m.totalMoney,2180);assert.equal(m.creditAvailable,86);assert.equal(m.view.credit,86);assert.equal(m.ownCards.length,1);});
+test('Dinheiro físico entra no saldo PF e a conta PJ fica separada',()=>{const d=base();d.accounts.push(a('business','checking',5,{account_scope:'business'}));d.accounts[1].balance=20;assert.equal(model(d).totalMoney,4180);});
+test('Investimentos permanecem no seu card e contas arquivadas ficam fora',()=>{const d=base();d.accounts.push(a('invest','investment',110),a('old','checking',999,{is_active:false}));d.investmentPositions=[{id:'invest',name:'Reserva',is_active:true,current_value:110,cost_basis:100,estimated_return:10}];assert.equal(model(d).totalMoney,2180);});
+test('Limite próprio negativo é preservado sem reduzir o dinheiro disponível',()=>{
  const d=base();d.accounts[0].balance=1.66;d.accounts[2].available_credit=-23.29;
- const m=model(d);assert.equal(m.totalMoney,-2163);assert.equal(m.creditAvailable,-2329);assert.equal(m.view.cash,166);
+ const m=model(d);assert.equal(m.totalMoney,166);assert.equal(m.creditAvailable,-2329);assert.equal(m.view.cash,166);
+});
+test('Reproduz o saldo da Kyra: 8,04 em dinheiro e -23,29 de crédito separados',()=>{
+ const d=base();d.accounts[0].balance=8.03;d.accounts.push(a('nu','checking',0.01));d.accounts[2].available_credit=-23.29;
+ const m=model(d);assert.equal(m.totalMoney,804);assert.equal(m.creditAvailable,-2329);assert.equal(m.view.cash,804);
+});
+test('Cenário completo inclui dívida do mês, fatura e despesa mesmo com adiamento registrado',()=>{
+ const d=base();d.accounts[0].balance=8.04;
+ d.categories=[{id:'debtcat',name:'Dívidas',kind:'expense',group_type:'debt'}];
+ d.transactions=[t('salario',13000,{type:'income',status:'planned',due_date:'2026-11-06'}),t('divida',3088.23,{status:'planned',category_id:'debtcat',due_date:'2026-11-14'}),t('contas',7354.33,{status:'planned',due_date:'2026-11-20'})];
+ d.statements=[bill({total_amount:6313.28,remaining_amount:6313.28,unallocated_amount:6313.28})];
+ d.projectionDeferrals=[{reference_month:'2026-11-01',item_key:'divida'}];
+ const m=model(d);assert.equal(m.pendingIn,1300000);assert.equal(m.pendingOut,1675584);assert.equal(m.result,-375584);assert.equal(m.scenarioResults.full,m.result);assert.ok(m.scenarioResults.planned>m.result);
 });
 test('Repasse entre PJ e PF aparece só no fluxo da pessoa física e transferência interna é neutra',()=>{
  const d=base();d.transactions=[t('interna',77,{type:'transfer'})];
@@ -36,7 +48,7 @@ test('Repasse entre PJ e PF aparece só no fluxo da pessoa física e transferên
 });
 test('Pendência anterior é explícita e não distorce o resultado exclusivo do mês',()=>{
  const d=base();d.transactions=[t('antiga',450,{status:'overdue',due_date:'2026-10-01'}),t('atual',100,{status:'planned',due_date:'2026-11-14'}),t('receita',500,{type:'income',status:'planned',due_date:'2026-11-20'})];
- const m=model(d);assert.equal(m.priorOverdue,45000);assert.equal(m.pendingOut,10000);assert.equal(m.result,42180);
+ const m=model(d);assert.equal(m.priorOverdue,45000);assert.equal(m.pendingOut,10000);assert.equal(m.result,40000);
 });
 test('Limite não informado fica nulo por cartão',()=>{const d=base();d.accounts[2].available_credit=null;assert.equal(model(d).ownCards[0].credit,null);assert.equal(model(d).view.unknownCredit,1);});
 test('Pagamentos importados de dívida não duplicam o saldo histórico',()=>{const s=debtDashboard([{id:'d',creditor:'Credor',original_amount:950,paid_amount:480,baseline_paid_amount:480,current_balance:470,projected_balance:470,installment_amount:80,total_installments:12,paid_installments:6}]);assert.equal(s.paid,48000);assert.equal(s.rows[0].paidInstallments,6);assert.equal(s.rows[0].progress,480/950*100);});
@@ -59,7 +71,7 @@ test('Custo essencial exclui mês corrente, futuro e meses com mais de seis mese
 test('Custo essencial sem histórico distingue base atual de média',()=>{assert.equal(minimumLivingCost([{reference_month:'2026-11-01',essential_amount:120}],'2026-11-05').basis,'current');assert.equal(minimumLivingCost([],'2026-11-05').average,null);});
 test('Gráfico separa vida pessoal, formação, dívidas e outras compras em centavos',()=>{const d=empty();d.categories=[{id:'food',name:'Alimentação',group_type:'essential'}];d.transactions=[t('feira',10.01,{category_id:'food'}),t('curso',20.02),t('parcela',30.03,{type:'debt_payment'}),t('presente',40.04)];const s=spendingDistribution(d,'2026-11');assert.deepEqual(s.groups.map(g=>g.amount),[1001,2002,3003,4004]);assert.equal(s.total,10010);});
 test('Compra em cartão é classificada pelo vencimento, sem duplicar pagamento',()=>{const d=base();d.statements=[bill({paid_amount:100,remaining_amount:0})];d.transactions=[t('mercado',100,{card_statement_id:'bill',occurred_on:'2026-10-20',due_date:'2026-11-09'}),t('pagamento',100,{type:'transfer',destination_account_id:'third',metadata:{origin:'card_statement_payment',statement_id:'bill'}})];assert.equal(spendingDistribution(d,'2026-11').total,10000);assert.equal(model(d).view.cashOut,10000);assert.equal(spendingDistribution(d,'2026-10').total,0);});
-test('Fatura em aberto é compromisso único sem somar os itens no fluxo',()=>{const d=base();d.statements=[bill()];d.transactions=[t('mercado',100,{status:'planned',card_statement_id:'bill',due_date:'2026-11-09'})];const m=model(d);assert.equal(m.pendingOut,10000);assert.equal(m.bills.remaining,100);assert.equal(m.result,-7820);});
+test('Fatura em aberto é compromisso único sem somar os itens no fluxo',()=>{const d=base();d.statements=[bill()];d.transactions=[t('mercado',100,{status:'planned',card_statement_id:'bill',due_date:'2026-11-09'})];const m=model(d);assert.equal(m.pendingOut,10000);assert.equal(m.bills.remaining,100);assert.equal(m.result,-10000);});
 test('Parte não detalhada da fatura entra somente em Outros',()=>{const d=empty();d.statements=[bill({unallocated_amount:11.99})];assert.equal(spendingDistribution(d,'2026-11').groups.at(-1).amount,1199);});
 test('Previsão recorrente confirmada por item de cartão não duplica a pizza',()=>{const d=empty();d.transactions=[t('prev',100,{status:'planned',card_forecast:true,recurrence_key:'r',due_date:'2026-11-09',metadata:{recurrence_charge_month:'2026-11'}}),t('confirmado',100,{status:'planned',card_statement_id:'bill',recurrence_key:'r',due_date:'2026-11-09',metadata:{recurrence_charge_month:'2026-11'}})];assert.equal(spendingDistribution(d,'2026-11').total,10000);});
 test('Transferências, resgates e cancelamentos não viram consumo',()=>{const d=empty();d.transactions=[t('transfer',10,{type:'transfer'}),t('resgate',20,{type:'investment_withdrawal'}),t('cancel',30,{status:'cancelled'}),t('encerrado',50,{metadata:{settlement_completed:true}})];assert.equal(spendingDistribution(d,'2026-11').total,0);});
@@ -67,7 +79,7 @@ test('Aporte aparece como investimento sem virar despesa de vida pessoal',()=>{c
 test('Empréstimo recebido é entrada, não renda ganha',()=>{const d=base();d.transactions=[t('Dirce',200,{type:'debt_received'})];const m=model(d);assert.equal(m.view.cashIn,20000);assert.equal(m.view.income,0);});
 test('Empréstimos concedidos mostram saldo ainda a receber',()=>{const d=base();d.loans=[{id:'l',borrower:'Pessoa',remaining_amount:80,due_date:'2026-12-06'},{id:'c',remaining_amount:900,cancelled_at:'2026-11-01'}];const m=model(d);assert.equal(m.lent,8000);assert.equal(m.pendingIn,0);});
 test('Meses anteriores mostram resultado realizado sem usar saldo de hoje',()=>{const d=base();d.transactions=[t('renda',100,{type:'income',occurred_on:'2026-10-01'}),t('compra',30,{occurred_on:'2026-10-02'})];const m=buildModernDashboard(d,'2026-10','2026-11-05');assert.equal(m.past,true);assert.equal(m.result,7000);});
-test('Previsões canceladas não duplicam receitas futuras',()=>{const d=base();d.transactions=[t('renda',8000,{type:'income',status:'planned',due_date:'2026-11-06'}),t('cancel',8000,{type:'income',status:'cancelled',due_date:'2026-11-06'})];assert.equal(model(d).pendingIn,800000);assert.equal(model(d).result,802180);});
+test('Previsões canceladas não duplicam receitas futuras',()=>{const d=base();d.transactions=[t('renda',8000,{type:'income',status:'planned',due_date:'2026-11-06'}),t('cancel',8000,{type:'income',status:'cancelled',due_date:'2026-11-06'})];assert.equal(model(d).pendingIn,800000);assert.equal(model(d).result,800000);});
 test('Dívida sem pagamento agendado marca projeção parcial',()=>{const d=empty();d.accounts=[a('bank','checking',21.80)];d.debts=[{id:'d',creditor:'Credor',type:'loan',current_balance:200}];assert.equal(model(d).partial,true);d.transactions=[t('pagar',200,{type:'debt_payment',debt_id:'d',status:'planned',due_date:'2026-11-10'})];assert.equal(model(d).partial,false);});
 test('Ano mantém doze pontos e usa vencimento de receitas pendentes',()=>{const d=base();d.transactions=[t('renda',8000,{type:'income',status:'planned',due_date:'2026-11-06'}),t('compra',20)];const annual=annualDashboard(d,2026,'2026-11-05');assert.equal(annual.length,12);assert.equal(annual[10].incoming,8000);assert.equal(annual[10].outgoing,20);assert.equal(annual[9].incoming,0);});
 test('Ano seguinte fica dentro do horizonte de projeção',()=>assert.equal(annualDashboard(base(),2027,'2026-11-05').length,12));

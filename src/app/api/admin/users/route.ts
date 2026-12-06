@@ -144,14 +144,7 @@ async function getAuthorizedAdmin(
   if (
     membershipError ||
     !membership ||
-    ![
-      "owner",
-      "member",
-    ].includes(
-      String(
-        membership.role,
-      ),
-    )
+    membership.role !== "owner"
   ) {
     throw new Error(
       "Apenas administradores podem gerenciar acessos.",

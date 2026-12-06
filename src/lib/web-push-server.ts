@@ -1,3 +1,4 @@
+import { allowedPushEndpoint } from '@/lib/security/gateway-policy';
 import 'server-only';
 import {
   createCipheriv,
@@ -65,7 +66,7 @@ function assertSubscriptionKeys(subscription: StoredPushSubscription) {
   if (clientPublic.length !== 65 || clientPublic[0] !== 4) throw new Error('Chave p256dh invalida.');
   if (authSecret.length !== 16) throw new Error('Segredo auth invalido.');
   const endpoint = new URL(subscription.endpoint);
-  if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.hash) {
+  if (!allowedPushEndpoint(endpoint.href)) {
     throw new Error('Endpoint Web Push invalido.');
   }
   return { clientPublic, authSecret, endpoint };
