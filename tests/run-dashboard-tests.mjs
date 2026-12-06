@@ -63,7 +63,13 @@ test('Painel mostra saldos bancarios e limites separadamente', () => {
   assert.ok(dashboard.includes('Saldos por conta'));
   assert.ok(dashboard.includes('Conta PJ'));
   assert.ok(dashboard.includes('Crédito disponível'));
-  assert.ok((dashboard.includes('Dinheiro em contas e investimentos') || dashboard.includes('Dinheiro em conta + crédito disponível')));
+  assert.ok(dashboard.includes('Saldo em contas e em espécie'));
+  assert.ok(!dashboard.includes('Dinheiro em conta + crédito disponível'));
+  assert.ok(!dashboard.includes('<ProjectionPanel'));
+  assert.ok(!dashboard.includes('projectionMode'));
+  assert.ok(dashboard.includes('const displayedResult=dashboard?.result??0;'));
+  assert.ok(dashboard.includes('const displayedOut=dashboard?.pendingOut??0;'));
+  assert.ok(dashboard.includes("displayedResult<0 ? '#d97f6d' : '#328365'"));
   assert.ok(dashboard.includes('Não informado'));
 });
 test('Movimentacoes nao misturam itens de fatura com pagamentos bancarios', () => {
