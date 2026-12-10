@@ -24,7 +24,6 @@ export function DailyFinanceGate({children}:{children:ReactNode}){
  const[error,setError]=useState('');
  const[busy,setBusy]=useState(false);
  const[dismissed,setDismissed]=useState(false);
- const[pendingHidden,setPendingHidden]=useState(false);
 
  const load=useCallback(async()=>{
   if(isViewer)return;
@@ -53,7 +52,6 @@ export function DailyFinanceGate({children}:{children:ReactNode}){
 
  useEffect(()=>{
   setDismissed(false);
-  setPendingHidden(false);
  },[state?.day,state?.slot]);
 
  async function answer(value:string){
@@ -64,38 +62,19 @@ export function DailyFinanceGate({children}:{children:ReactNode}){
    const next=await (value==='no'?rpc<DailyState>('pf_daily_answer_v1',{p_household:household.id,p_answer:value}):rpc<DailyState>('pf_kyra_finish_review',{p_household:household.id}));
    setState(next);
    if(!next.blocked)void clearApplicationBadge();
-   if(value==='no'){
-    setDismissed(true);
-    router.push('/registros/revisao');
-   }
+   setDismissed(true);
+   if(value==='no')router.push('/registros/revisao');
   }catch(e){setError(errorText(e));}
   finally{setBusy(false);}
  }
 
  if(isViewer)return <>{children}</>;
 
- const needsPrompt=Boolean(state?.blocked&&!state?.needs_entry&&!dismissed&&pathname!=='/registros/revisao');
- const showPending=Boolean((state?.needs_entry||reviewCount&&reviewCount>0)&&!pendingHidden&&pathname!=='/registros/revisao');
+ // Um unico aviso, dispensavel, para lembrete diario e conciliacoes pendentes.
+ const needsPrompt=Boolean((state?.blocked||state?.needs_entry||(reviewCount??0)>0)&&!dismissed&&pathname!=='/registros/revisao');
 
  return <>
   {children}
-
-  {showPending&&<div className="fixed inset-x-3 bottom-[5.6rem] z-[90] rounded-2xl border border-amber-200 bg-amber-50/95 p-3 shadow-xl backdrop-blur md:inset-x-auto md:right-4 md:top-4 md:bottom-auto md:max-w-xl">
-   <div className="space-y-3 text-sm">
-    <div className="flex items-start justify-between gap-3">
-     <div>
-      <p className="font-semibold text-slate-900">Revisão financeira pendente</p>
-      <p className="mt-1 text-slate-600">Confira as movimentações importadas e os gastos em espécie.{state?.has_activity?' Uma movimentacao ou conciliacao ja foi detectada.':''}</p>
-     </div>
-     <button type="button" className="rounded-lg px-2 py-1 text-slate-500" aria-label="Ocultar lembrete" onClick={()=>setPendingHidden(true)}>×</button>
-    </div>
-    <Alert error={error}/>
-    <div className="flex flex-wrap gap-2">
-     <button className={secondary} disabled={busy} onClick={()=>router.push('/registros/revisao')}>Revisar movimentações</button>
-     <button className={button} disabled={busy||reviewCount===null||reviewCount>0} onClick={()=>void answer('registered')}>Concluir sem novas pendências</button>
-    </div>
-   </div>
-  </div>}
 
   {needsPrompt&&<div className="fixed inset-0 z-[450] flex items-center justify-center overflow-y-auto bg-[#0D1B2A]/78 p-4" role="dialog" aria-modal="true" aria-labelledby="daily-title">
    <div className="w-full max-w-lg space-y-4 rounded-3xl bg-[#F7F5EF] p-6 shadow-2xl">
@@ -114,10 +93,10 @@ export function DailyFinanceGate({children}:{children:ReactNode}){
      <button className={secondary} onClick={()=>void load()}>Tentar novamente</button>
     </>:<>
      <div className="grid gap-3 sm:grid-cols-2">
-      <button className={button} disabled={busy} onClick={()=>void answer('registered')}>Tudo conferido</button>
-      <button className={secondary} disabled={busy} onClick={()=>void answer('no')}>Revisar agora</button>
+      <button className={button} disabled={busy||reviewCount===null||reviewCount>0} onClick={()=>void answer('registered')}>Tudo conferido</button>
+      <button className={secondary} disabled={busy} onClick={()=>{setDismissed(true);router.push('/registros/revisao');}}>Revisar agora</button>
      </div>
-     <button className="w-full rounded-xl border p-3 text-sm" disabled={busy||reviewCount===null||reviewCount>0} onClick={()=>void answer('no_movements')}>Hoje nao houve movimentacoes</button>
+     <button className="w-full rounded-xl border p-3 text-sm" disabled={busy||reviewCount===null||reviewCount>0||Boolean(state?.has_activity)} onClick={()=>void answer('no_movements')}>Hoje nao houve movimentacoes</button>
      <p className="text-xs leading-5 text-slate-500">Movimentacoes inseridas por SQL e conciliacoes de saldo tambem contam como atividade. Nenhuma resposta cria uma trava de navegacao.</p>
     </>}
    </div>
